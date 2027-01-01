@@ -193,6 +193,7 @@ EOF
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 openssl ecparam -genkey -name prime256v1 -noout -out dpop.pem
 openssl ec -in dpop.pem -pubout -out public.pem
+surl --directory site --cert server.pem --key server.key --user :t0ken-bound-to-a-key https://127.0.0.1:8080/ &
 python3 dpop-gate.py 8081 8080 server.pem server.key &
 sleep 1
 dotnet run program.cs -- fetch 8081

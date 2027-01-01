@@ -13,7 +13,7 @@ key: code-generation-turn-a-command-into-csharp
 title: Turning a curl Command into C# or PowerShell
 protocols: [code-generation]
 tier: advanced
-surl-options: [--directory, --user]
+surl-options: [--directory, --user, --allow-anonymous, --allow-plaintext-auth]
 curl-options: [--csharp, --powershell, -H, -d, -T, -b, -u, --digest, -L, --compressed, -f, -o, -s, --extended-help]
 exit-codes: [0, 2, 7, 22]
 references: [curl-adr-1138, dotnet-httpclient, pwsh-invoke-restmethod, surl-readme, rfc9110, rfc7617, rfc7616, curl-manual]
@@ -21,15 +21,23 @@ references: [curl-adr-1138, dotnet-httpclient, pwsh-invoke-restmethod, surl-read
 fixtures:
   site/hello.txt: "hello from surl\n"
   locked/hello.txt: "hello from surl\n"
+  open/hello.txt: "hello from surl\n"
+  clear/hello.txt: "hello from surl\n"
 
 # main serves site to anyone. locked serves its own folder (two surl servers cannot share one) to
-# the one account ann, who must log in.
+# the one account ann, who must log in. open and clear are loosened, to show what gets past the two refusals.
 servers:
   main:
     command: surl --directory site http://127.0.0.1:{{port}}/
     ready: port
   locked:
     command: surl --directory locked --user ann:secret http://127.0.0.1:{{port2}}/
+    ready: port
+  open:
+    command: surl --directory open --allow-anonymous http://127.0.0.1:{{port4}}/
+    ready: port
+  clear:
+    command: surl --directory clear --user ann:secret --allow-plaintext-auth http://127.0.0.1:{{port5}}/
     ready: port
 
 cases:
@@ -49,7 +57,7 @@ cases:
     run: curl -s "file://{{dir}}/get.cs"
     expect:
       exit: 0
-      stdout-matches: '\A// Written by curl --csharp: the requests this command line sends, with HttpClient\.\r?\n.*?new HttpClientHandler\s*\{\s*AllowAutoRedirect = false,\s*AutomaticDecompression = DecompressionMethods\.None,\s*\};\s*using var client = new HttpClient\(handler\);.*?new HttpRequestMessage\(new HttpMethod\("GET"\), "http://127\.0\.0\.1:\d+/hello\.txt"\)\)\s*\{\s*using var response = await client\.SendAsync\(request\);\s*await response\.Content\.CopyToAsync\(output\);\s*\}\s*\Z'
+      stdout-matches: '\A// Written by curl --csharp: the requests this command line sends, with HttpClient\.\r?\n// Left out: TLS options \(-k, --cacert, --cert\), cookie jars \(-c\),[^\n]*and retries \(--retry\)[^\n]*\n.*?new HttpClientHandler\s*\{\s*AllowAutoRedirect = false,\s*AutomaticDecompression = DecompressionMethods\.None,\s*\};\s*using var client = new HttpClient\(handler\);.*?new HttpRequestMessage\(new HttpMethod\("GET"\), "http://127\.0\.0\.1:\d+/hello\.txt"\)\)\s*\{\s*using var response = await client\.SendAsync\(request\);\s*await response\.Content\.CopyToAsync\(output\);\s*\}\s*\Z'
 
   - id: csharp-runs
     claim: dotnet run get.cs builds and runs the program, which fetches the same file from surl and prints it, exit 0.
@@ -103,6 +111,13 @@ cases:
       exit: 0
       stdout-matches: '-Method Post -Headers @\{ ''X-Trace'' = ''run-42'' \} -ContentType ''application/x-www-form-urlencoded'' -Body \(\[System\.Text\.Encoding\]::UTF8\.GetBytes\(''name=surly&size=16''\)\)'
 
+  - id: post-allow-anonymous
+    claim: With --allow-anonymous on surl the same POST is past the login and is answered 405 Method Not Allowed, since a served file takes no POST; curl exits 0.
+    run: 'curl -s -H "X-Trace: run-42" -d "name=surly&size=16" http://127.0.0.1:{{port4}}/hello.txt'
+    expect:
+      exit: 0
+      stdout: "405 Method Not Allowed\n"
+
   - id: several-urls
     claim: One command with two URLs, -L and --compressed gives exit 0, and one file of each kind for both requests.
     run: curl -s -o {{null}} -o {{null}} -L --compressed --csharp two.cs --powershell two.ps1 http://127.0.0.1:{{port}}/hello.txt http://127.0.0.1:{{port}}/missing.txt
@@ -151,6 +166,13 @@ cases:
       exit: 0
       stdout-matches: '\A404 Not Found\n\s*\Z'
 
+  - id: fail-says-so
+    claim: fail.cs holds a Left out comment above the request saying that curl fails on an HTTP error status and this code does not.
+    run: curl -s "file://{{dir}}/fail.cs"
+    expect:
+      exit: 0
+      stdout-matches: '// Left out: curl fails on an HTTP error status \(-f, --fail-with-body\); this code does not\.\r?\nusing \(var request'
+
   - id: upload
     claim: An upload with -T gives exit 0 (surl refuses an anonymous PUT with 401) and writes put.cs.
     run: curl -s -o {{null}} -T site/hello.txt --csharp put.cs http://127.0.0.1:{{port}}/up.txt
@@ -165,6 +187,21 @@ cases:
     expect:
       exit: 0
       stdout-matches: 'new HttpMethod\("PUT"\), "http://127\.0\.0\.1:\d+/up\.txt"\)\)\s*\{\s*request\.Content = new ByteArrayContent\(Encoding\.UTF8\.GetBytes\("hello from surl\\n"\)\);'
+
+  - id: upload-from-standard-input
+    claim: An upload read from standard input with -T - gives exit 0 and writes pipe.cs.
+    run: curl -s -o {{null}} -T - --csharp pipe.cs http://127.0.0.1:{{port}}/up.txt
+    expect:
+      exit: 0
+      files:
+        pipe.cs: null
+
+  - id: standard-input-body-not-written
+    claim: pipe.cs does not hold that body; it throws NotSupportedException, saying nothing was sent.
+    run: curl -s "file://{{dir}}/pipe.cs"
+    expect:
+      exit: 0
+      stdout-matches: 'throw new NotSupportedException\("curl did not write this code''s request body: .*Nothing was sent'
 
   - id: cookie
     claim: A request with a cookie given with -b gives exit 0 and writes cookie.cs.
@@ -216,6 +253,20 @@ cases:
     expect:
       exit: 0
       stdout-matches: '-Headers @\{ ''Authorization'' = ''Basic YW5uOnNlY3JldA=='' \}'
+
+  - id: basic-login-allowed-in-clear
+    claim: With --allow-plaintext-auth on surl the same -u login over http is taken and curl gets the file, exit 0.
+    run: curl -s -u ann:secret http://127.0.0.1:{{port5}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: no-powershell-standard-output
+    claim: A dash is refused for --powershell too, with exit 2 and a message naming it.
+    run: curl --powershell - http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: "--powershell expects a file path; - (standard output) is not accepted"
 
   - id: no-standard-output
     claim: A dash for standard output is refused with exit 2 and a message naming the option.

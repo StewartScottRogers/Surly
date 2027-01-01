@@ -3,7 +3,7 @@
 
 Verdict: accept, with findings the reviewer fixed
 
-An independent review: the reviewer did not write this recipe. Judged against `Book/REVIEW.md` with surl 0.4.0-preview.32 and curl 0.4.0-preview.31 on Windows. All 4 cases pass; lint is clean. Linux and macOS have not run.
+Reviewed on 2027-01-01 by a reviewer who did not write this recipe, against `Book/REVIEW.md` items 1 to 14 and `Book/AI.md`, with surl 1.0.0 and curl from the current pins on Windows. After the fixes `lint.py` is clean and `verify.py --no-write` reports the recipe verified on Windows. Linux and macOS were not run in this review; `verified.yml` was not written.
 
-1. Fixed: nothing told a reader with a browser that dictionaries belong on `https` (RFC 9842, section 8). `curl-mcp` uses them over plain `http` here.
-2. Fixed: a misspelled case name ended the program silently with exit 0. It now throws.
+1. Fixed: The `https`-only statement had no case. Added scenario `http` and case `nothing-over-http`.
+2. Fixed: "This works for any client" had no case. Removed.

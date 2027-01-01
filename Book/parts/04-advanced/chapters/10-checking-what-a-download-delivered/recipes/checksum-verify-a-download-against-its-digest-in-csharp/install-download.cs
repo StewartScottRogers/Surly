@@ -2,12 +2,13 @@
 // An installer's download step, tested in process: Curl.Api checks each download's SHA-256 with the
 // checksum extension option, which is `curl --checksum`, and the installer moves the file into place
 // only when the request succeeds. Surl.Api serves the file.
-// Run: dotnet run install-download.cs [-- changed|upper-case|no-algorithm|missing]
+// Run: dotnet run install-download.cs [-- changed|upper-case|no-algorithm|missing|missing-unchecked]
 //   (no argument) download tool-2.4.1.bin with the published digest
 //   changed       keep a good copy, change the served file, and download it again
 //   upper-case    give the algorithm and the digest in capitals
 //   no-algorithm  give a digest without its algorithm
-//   missing       download a file the server does not have (a 404 page is hashed too)
+//   missing       download a file the server does not have; the 404 page is not hashed
+//   missing-unchecked  request the same missing file with no checksum option
 #:package Surly.Surl.Api@1.0.0
 #:package Surly.Curl.Api@1.0.2
 
@@ -32,6 +33,7 @@ return scenario switch
     "upper-case" => await DownloadAsync("tool-2.4.1.bin", "SHA256:" + PublishedDigest[7..].ToUpperInvariant(), "upper.bin"),
     "no-algorithm" => await DownloadAsync("tool-2.4.1.bin", PublishedDigest[7..], "bare.bin"),
     "missing" => await DownloadAsync("tool-2.5.0.bin", PublishedDigest, "tool-2.5.0.bin"),
+    "missing-unchecked" => await RequestAMissingFileWithoutADigestAsync(),
     _ => await DownloadAsync("tool-2.4.1.bin", PublishedDigest, "tool-2.4.1.bin"),
 };
 
@@ -45,6 +47,16 @@ async Task<int> DownloadAfterTheServedFileChangesAsync()
     string partFileState = File.Exists("tool-2.4.1.bin.part") ? "left" : "gone";
     Console.WriteLine($"on disk: tool-2.4.1.bin {keptContent}; .part {partFileState}");
     return exitCode;
+}
+
+// With no checksum option a 404 is a response like any other, and nothing is thrown.
+async Task<int> RequestAMissingFileWithoutADigestAsync()
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}tool-2.5.0.bin");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    Console.WriteLine($"no digest: CurlResponse, status {(int)response.StatusCode}");
+    return 0;
 }
 
 // Saves the body to file.part and moves it over file only if the request succeeded. A failed

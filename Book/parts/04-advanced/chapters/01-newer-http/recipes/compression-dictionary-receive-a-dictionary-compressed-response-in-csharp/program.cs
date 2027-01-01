@@ -6,7 +6,7 @@
 // Zstandard encoder that takes a dictionary, so the site compresses nothing: it sends two streams
 // made once from the two scripts, and the comment on each says how. Curl.Api turning them back into
 // version 2 is the proof that it used the stored dictionary.
-// Run: dotnet run program.cs [-- store | headers | dcz | plain | outside | wrong | surl]
+// Run: dotnet run program.cs [-- store | headers | dcz | plain | outside | wrong | surl | http]
 //   (no argument) store version 1, then fetch version 2 with the option
 //   store         the folder the dictionary was stored in
 //   headers       what the client sent on each request
@@ -15,6 +15,7 @@
 //   outside       fetch /lib.js, which the dictionary's match pattern does not cover
 //   wrong         fetch a dcb answer that names a dictionary the client did not offer
 //   surl          fetch version 2 from a Surl.Api server, which offers no dictionary
+//   http          fetch twice over plain http from a Surl.Api server that offers a dictionary
 #:package Surly.Surl.Api@1.0.0
 #:package Surly.Curl.Api@1.0.2
 
@@ -38,6 +39,11 @@ var trustTheServerCertificate = new CurlClientOptions
 if (scenario == "surl")
 {
     return await FetchFromSurlAsync();
+}
+
+if (scenario == "http")
+{
+    return await FetchOverPlainHttpAsync();
 }
 
 await using DictionarySite site = DictionarySite.Start();
@@ -138,6 +144,36 @@ async Task<int> FetchFromSurlAsync()
     }
 
     Console.WriteLine($"files in the store folder: {(Directory.Exists(surlDictionaryFolder) ? Directory.GetFiles(surlDictionaryFolder).Length : 0)}");
+    return 0;
+}
+
+// This surl offers version 1 as a dictionary over plain http, where Curl.Api takes none.
+async Task<int> FetchOverPlainHttpAsync()
+{
+    string httpDictionaryFolder = Path.GetFullPath("http-dicts");
+    var serverOptions = new SurlServerOptions
+    {
+        ListenUrls = { "http://127.0.0.1:0" },
+        CompressionDictionaries = { new SurlCompressionDictionary("/app.v1.js", Match: "/app.*.js", Id: "app") },
+    };
+    serverOptions.Files["app.v1.js"] = DictionarySite.VersionOne;
+    await using SurlServer server = await SurlServer.StartAsync(serverOptions);
+    await using CurlClient plainClient = CurlClient.Create();
+
+    for (int fetch = 0; fetch < 2; fetch++)
+    {
+        var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}app.v1.js")
+        {
+            ExtensionOptions = [new("compression-dictionary", httpDictionaryFolder)],
+        };
+        CurlResponse response = await plainClient.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        string text = await new StreamReader(body).ReadToEndAsync();
+        bool offersDictionary = response.Headers.Any(header => header.Key.Equals("Use-As-Dictionary", StringComparison.OrdinalIgnoreCase));
+        Console.WriteLine($"app.v1.js: {(int)response.StatusCode}, {text.Length} bytes, Use-As-Dictionary sent: {offersDictionary}");
+    }
+
+    Console.WriteLine($"files in the store folder: {(Directory.Exists(httpDictionaryFolder) ? Directory.GetFiles(httpDictionaryFolder).Length : 0)}");
     return 0;
 }
 

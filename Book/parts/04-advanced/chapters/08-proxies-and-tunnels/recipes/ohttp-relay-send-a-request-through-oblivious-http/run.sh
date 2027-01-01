@@ -312,8 +312,9 @@ def main():
 if __name__ == "__main__":
     main()
 EOF
+surl --directory site --allow-uploads --allow-anonymous http://127.0.0.1:8080/ &
 python3 ohttp.py gateway 8082 --host surl.test=127.0.0.1:8080 &
 python3 ohttp.py relay 8081 http://127.0.0.1:8082/gateway &
 sleep 1
-curl -sS --ohttp-relay http://127.0.0.1:8081/relay --ohttp-keys http://127.0.0.1:8082/ohttp-keys http://surl.test/hello.txt
+curl -sS --ohttp-relay http://127.0.0.1:8081/relay --ohttp-keys http://127.0.0.1:8082/ohttp-keys http://surl.test:8080/hello.txt
 kill $(jobs -p)

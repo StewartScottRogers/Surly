@@ -3,6 +3,16 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run.
+
+1. The Discussion gave the key as method and URL only; a `-d` body and a `-r` range are in it too. Fixed, with cases `body-in-key` and `range-in-key`.
+2. "No timings" had no case; now "connect time of zero", case `replay-has-no-connect-time`.
+3. Added how to stop `surl`.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against `Book/REVIEW.md` items 1 to 14, `Book/AI.md`, `recipe.yml`, `recipe.adoc` and `verified.yml` (status verified, all 19 cases pass, surl 0.1.18 and curl 8.23.0 from pin p33, Windows only, 2026-12-11); `lint.py` run after the fixes. `verify.py` was not re-run: the fixes touch prose only, and no case was changed or added.
 
 1. Fixed (item 4, item 12). The Discussion said the key is the SHA-256 of the method and URL "on one line"; case `record-through-connect-to` says the hashed text is that line and a line feed. The Discussion now says "on one line ended by a line feed", so a port can compute the file name from the prose as well as from the case.

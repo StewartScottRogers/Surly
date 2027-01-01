@@ -3,9 +3,7 @@
 
 Verdict: accept, with findings the reviewer fixed
 
-An independent review: the reviewer did not write this recipe. Judged against `Book/REVIEW.md` with surl 0.4.0-preview.32 and curl 0.4.0-preview.31 on Windows. All 12 cases pass; lint is clean. Linux and macOS have not run.
+Reviewed on 2027-01-01 by a reviewer who did not write this recipe, against `Book/REVIEW.md` items 1 to 14 and `Book/AI.md`, with surl 1.0.0 and curl from the current pins on Windows. After the fixes `lint.py` is clean and `verify.py --no-write` reports the recipe verified on Windows. Linux and macOS were not run in this review; `verified.yml` was not written.
 
-1. Fixed: the Discussion said that the client sends the id back, with no case. The case `what-curl-sends` now shows it.
-2. Fixed: "No client can cause an error here" went further than the cases. The sentence is narrower, and `unreadable-hash` covers a value that is no hash.
-3. Fixed: nothing told a reader with a browser that dictionaries belong on `https`. `curl` uses dictionaries over plain `http`, to a host name that is not loopback as well, although RFC 9842 section 8 says MUST only over `https`. Seen twice, and reported to the lead as a possible fault in `curl`. The Discussion now says that dictionaries belong on `https`.
-4. The same server over `https` was probed by hand and gave the same sizes; there is no case for it.
+1. Fixed: `Available-Dictionary` was claimed and not checked. Added case `curl-sends-the-hash`.
+2. Fixed: "Says nothing" was not checked under `-s`; now "exit code 0". Spelled out HTTP; split a paragraph.

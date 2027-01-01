@@ -45,7 +45,7 @@ An issuer that answers the token request with anything but success, here `403 Fo
 
 The stand-in makes a fresh RSA key each time it starts, which takes a second or two; it opens both ports first, so a `curl` sent meanwhile waits for the key and is not refused.
 
-The origin challenges every request that has no good token. A token is good when it answers a challenge the origin sent and has not taken before, names the issuer's key, and its signature holds. A request it takes is answered with the file from the folder `site`; files under `/open/` need no token.
+The origin challenges every request that has no good token. A token is good when it answers a challenge the origin sent, names the issuer's key, and its signature holds. A request it takes is answered with the file from the folder `site`; files under `/open/` need no token.
 
 The issuer answers the directory and token requests; its `/refusing` and `/forging` addresses answer 403 and random bytes, for the failures above. The origin's `/gate/log` and `/gate/token` and the issuer's `/issuer/log` show what each decided, which is how the cases see what `curl` sent.
 
@@ -54,6 +54,7 @@ Nothing here claims how a real origin or issuer behaves, only what `curl` does w
 Use this recipe when a site asks for Privacy Pass tokens and you can reach an issuer it trusts. When the site wants an account, <<http-require-a-login>> is the plain way; when it wants an access token, see <<oauth2-get-a-token-and-call-an-api>>.
 
 `curl` with `--extended-help` lists `privacy-pass` among the features with no URL scheme, with its one option, `--privacy-pass`. `-s` hides the progress meter, `-S` puts error messages back, and `-o` with the null device throws the answer away where only the stand-in's side matters.
+The Solution leaves the stand-in running in the background. Stop it with `kill %1`.
 
 include::.generated/claims.adoc[]
 

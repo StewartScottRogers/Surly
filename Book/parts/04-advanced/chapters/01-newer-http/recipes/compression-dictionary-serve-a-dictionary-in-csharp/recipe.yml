@@ -63,3 +63,11 @@ cases:
     expect:
       exit: 0
       stdout-matches: '\ASurlServerStartException: [^\n]*must start with ''/''[^\n]*\n\Z'
+
+  - id: nothing-over-http
+    claim: From an http address Curl.Api keeps no dictionary, so with the option the page comes whole.
+    program: program.cs
+    args: [http]
+    expect:
+      exit: 0
+      stdout: "with it: whole, no coding, page intact True\n"

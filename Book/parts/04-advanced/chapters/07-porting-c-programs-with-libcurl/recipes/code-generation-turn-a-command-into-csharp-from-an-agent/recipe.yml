@@ -44,6 +44,30 @@ cases:
       exit: 0
       stdout: "curl: exitCode 0, tool error no\nstandardOutput: 403 Forbidden\nlogin.ps1: # Written by curl --powershell: the requests this command line sends, with Invoke-RestMethod.\nlogin.ps1: # Left out: TLS options (-k, --cacert, --cert), cookie jars (-c), --hsts and --alt-svc caches, name and address choices (--resolve, --connect-to, --interface) and retries (--retry) are not reproduced by this code.\nlogin.ps1: Invoke-RestMethod -Uri 'http://127.0.0.1:PORT/hello.txt' -Method Get -Headers @{ 'Authorization' = 'Basic YW5uOnNlY3JldA==' } -MaximumRedirection 0 -SkipHeaderValidation -SkipHttpErrorCheck\nlogin.ps1: password in clear once decoded, ann:secret\n"
 
+  - id: post-allow-anonymous
+    claim: With --allow-anonymous in start_server's arguments the same POST is past the login and is answered 405 Method Not Allowed, since a served file takes no POST; exitCode is 0.
+    program: code-generation.cs
+    args: [post-anonymous]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: 405 Method Not Allowed\n"
+
+  - id: digest-login-left-out
+    claim: With --digest -u ann:secret curl logs in and gets the file, and digest.ps1 holds no login; a comment says curl answered the server's challenge and this code does not.
+    program: code-generation.cs
+    args: [digest]
+    expect:
+      exit: 0
+      stdout-matches: '\A(?![\s\S]*(?:secret|Basic ))curl: exitCode 0, tool error no\nstandardOutput: hello from surl\n[\s\S]*digest\.ps1: # Left out: curl authenticates by answering the server''s challenge \(--digest, [^\n]*so it sends no Authorization field\.'
+
+  - id: missing-folder-silent
+    claim: With -s the same missing folder leaves nothing in standardError, exitCode 0, and no file.
+    program: code-generation.cs
+    args: [missing-folder-silent]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: hello from surl\nnosuch/get.cs: no file\n"
+
   - id: refused
     claim: After stop_server, the fetch fails with exitCode 7, could not connect, a tool error, and refused.cs is still written, since curl writes it before the transfer.
     program: code-generation.cs

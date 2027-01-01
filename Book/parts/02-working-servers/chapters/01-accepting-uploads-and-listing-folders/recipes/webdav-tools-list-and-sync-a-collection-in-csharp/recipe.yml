@@ -33,7 +33,7 @@ fixtures:
     #   Every file reports the same last-modified time, so a listing reads the same on every run.
     # GET gives a file's bytes. Any other method is answered 405.
     # /locked/ answers PROPFIND 403; /garbled/ answers 207 with a body that is not XML;
-    # /escape/ lists an entry whose href climbs out of the collection.
+    # /escape/ lists a file, kept.txt, and an entry whose href climbs out of the collection.
     # Usage: python3 dav-server.py <port>
     import os
     import sys
@@ -85,7 +85,9 @@ fixtures:
                 self.answer(207, b"this is not a multistatus body\n", "application/xml")
                 return
             if self.path == "/escape/":
-                responses = entry("/escape/", ROOT) + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+                responses = (entry("/escape/", ROOT)
+                           + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+                           + entry("/escape/kept.txt", os.path.join(ROOT, "notes.txt")))
             else:
                 path = self.local()
                 if not os.path.exists(path):
@@ -103,6 +105,8 @@ fixtures:
 
         def do_GET(self):
             path = self.local()
+            if self.path == "/escape/kept.txt":
+                path = os.path.join(ROOT, "notes.txt")
             if not os.path.isfile(path):
                 self.answer(404, b"no such file\n")
                 return
@@ -161,7 +165,7 @@ cases:
       stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
 
   - id: escaping-path-refused
-    claim: An entry whose path climbs out of the collection is refused, not followed; the request throws CurlException with exit code 23 and a message naming the path, and nothing is written outside the local folder.
+    claim: An entry whose path climbs out of the collection is refused, not followed; the request throws CurlException with exit code 23 and a message naming the path, the other entry is copied and nothing is written outside the local folder.
     program: mirror-a-folder.cs
     timeout: 300
     args: [--no-ansi, --filter, Name=A_path_that_climbs_out_of_the_collection_is_refused]

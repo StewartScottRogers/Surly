@@ -10,7 +10,7 @@ title: Checking a Body with Content-Digest Fields
 protocols: [content-digest]
 tier: advanced
 surl-options: [--directory, --add-header, --allow-uploads, --allow-anonymous]
-curl-options: [--content-digest, --no-content-digest, --data-binary, -T, -F, -H, -X, --remove-on-error, -f, -s, -S, -v, -o, -w, -D, --extended-help]
+curl-options: [--content-digest, --no-content-digest, --data-binary, -d, -T, -F, -H, -X, --remove-on-error, -f, -s, -S, -v, -o, -w, -D, --extended-help]
 exit-codes: [0, 1, 22, 56]
 references: [rfc9530, rfc9651, curl-adr-1094, surl-readme, curl-manual]
 
@@ -119,6 +119,13 @@ cases:
     expect:
       exit: 0
       stdout: "Content-Digest: not sent\nRepr-Digest: not sent\n"
+
+  - id: data-option
+    claim: A body given with -d gets the two digest fields too, and the API finds both correct.
+    run: curl -fsS --content-digest -d "item=fuse&quantity=3" http://127.0.0.1:{{port2}}/orders
+    expect:
+      exit: 0
+      stdout: "Content-Digest: matches\nRepr-Digest: matches\n"
 
   - id: upload-file-sends-none
     claim: A file uploaded with -T is sent as a stream and gets no digest fields, even with --content-digest.
@@ -251,6 +258,13 @@ cases:
       exit: 0
       files:
         off.json: "{\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: option-after-no-form
+    claim: --content-digest after --no-content-digest turns the check on again, the later option winning, exit 56.
+    run: curl -fsS --no-content-digest --content-digest -o on.json http://127.0.0.1:{{port3}}/report-changed.json
+    expect:
+      exit: 56
+      stderr-contains: "does not match the response body"
 
   - id: other-algorithm-ignored
     claim: A digest in an algorithm curl does not check, here md5 of some other body, is ignored, and the transfer passes, exit 0.

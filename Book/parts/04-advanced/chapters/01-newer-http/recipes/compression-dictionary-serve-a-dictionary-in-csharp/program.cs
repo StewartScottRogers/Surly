@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Serves a page and the template it shares with its neighbours from a Surl.Api server that offers the
 // template as a compression dictionary (RFC 9842), and checks what a client that uses it saves.
-// Run: dotnet run program.cs [-- uses | codings | changed | refused]
+// Run: dotnet run program.cs [-- uses | codings | changed | refused | http]
 //   (no argument) fetch the dictionary, then the page with it and without it
 //   uses          read the server's own record of which answers used the dictionary
 //   codings       name the dictionary by hand, taking dcb alone and then dcz alone
 //   changed       change the dictionary while the server runs
 //   refused       a dictionary path that does not start with a slash
+//   http          the same server over plain http, where Curl.Api takes no dictionary
 #:package Surly.Surl.Api@1.0.0
 #:package Surly.Curl.Api@1.0.2
 
@@ -49,7 +50,14 @@ if (scenario == "refused")
     return 0;
 }
 
-await using SurlServer server = await SurlServer.StartAsync(ServeTheDiner(dictionaryPath: "/template.html"));
+SurlServerOptions diner = ServeTheDiner(dictionaryPath: "/template.html");
+if (scenario == "http")
+{
+    diner.ListenUrls.Clear();
+    diner.ListenUrls.Add("http://127.0.0.1:0");
+}
+
+await using SurlServer server = await SurlServer.StartAsync(diner);
 await using CurlClient client = CurlClient.Create(new CurlClientOptions
 {
     Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" } },
@@ -81,6 +89,10 @@ switch (scenario)
         Console.WriteLine($"old copy: {DescribePage(await FetchAsync("pages/monday.html", keepDictionaries))}");
         await FetchAsync("template.html", keepDictionaries);
         Console.WriteLine($"new copy: {DescribePage(await FetchAsync("pages/monday.html", keepDictionaries))}");
+        break;
+    case "http":
+        await FetchAsync("template.html", keepDictionaries);
+        Console.WriteLine($"with it: {DescribePage(await FetchAsync("pages/monday.html", keepDictionaries))}");
         break;
     default:
         throw new ArgumentException($"unknown case {scenario}");

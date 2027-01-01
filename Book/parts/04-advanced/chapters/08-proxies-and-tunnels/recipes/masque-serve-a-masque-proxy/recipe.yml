@@ -8,7 +8,7 @@ protocols: [masque]
 tier: advanced
 surl-options: [--cert, --key, --http3, --directory, --proxy-user, --proxy-allow-origin, -v, --log-file]
 curl-options: [--masque, --http3-only, --http1.1, --cacert, -s, -S, -w, -H, --max-time]
-exit-codes: [0, 2, 7, 28, 58, 60]
+exit-codes: [0, 7, 28, 58, 60]
 references: [rfc9298, rfc9484, rfc9297, surl-readme, curl-adr-1153]
 
 fixtures:
@@ -47,6 +47,14 @@ cases:
     expect:
       exit: 60
       stdout: ""
+
+  - id: tcp-is-not-carried
+    claim: Without --http3-only the transfer would use TCP, which the proxy does not carry; curl exits 7 and does not go around the proxy.
+    run: curl -sS --cacert server.pem --max-time 20 --masque "https://127.0.0.1:{{port2}}/.well-known/masque/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 7
+      stdout: ""
+      stderr-contains: "curl: (7) --masque carries only UDP"
 
   - id: ip-tunnel
     claim: The same proxy serves CONNECT-IP at /.well-known/masque/ip/, and HTTP/3 runs through that tunnel too.

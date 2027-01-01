@@ -3,6 +3,15 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run.
+
+1. "Four ranges" and "nothing is sent" had no proof. The program now records exchanges, prints the Range headers, and counts connections after a refused count.
+2. Reworded the confused "a failed segment ... is a different task" sentence; dropped "as without" from a claim.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against Book/REVIEW.md items 1 to 14, with recipe.yml, recipe.adoc, program.cs and verified.yml (all six cases pass, verified 2026-12-11 on windows; verify.py not re-run).
 
 1. Fixed (items 4, 5): "The response is the first segment's" had no case behind it; the cases prove only the status 206 and the body. Reworded to state the status and the body.

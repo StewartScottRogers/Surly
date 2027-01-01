@@ -23,7 +23,9 @@ include::.generated/solution.adoc[]
 
 A segment joined in the wrong place would show in the comparison.
 
-`curl` splits the one GET into range requests (<<rfc9110>>), fetches them in parallel and joins the bodies in order; the test proves the joined body, not the parallelism. `CurlResponse.Body` is the joined file; the program reads it into memory and compares it with the original, by digest and then byte for byte, and prints `identical to the original: True`.
+`RecordExchanges` has the server keep what it was sent. The program prints the `Range` headers from that record: a probe for byte `0-0`, which learns the length, then four ranges of 10000 bytes.
+
+`curl` splits the one GET into range requests (<<rfc9110>>), fetches them in parallel and joins the bodies in order; the test proves the ranges and the joined body, not the parallelism. `CurlResponse.Body` is the joined file; the program reads it into memory and compares it with the original, by digest and then byte for byte, and prints `identical to the original: True`.
 
 `StatusCode` is `200`, as for an ordinary download, though the server answered each range with `206`. So the status does not say whether the file came in parts; the length and the bytes say whether all of it came.
 
@@ -37,7 +39,7 @@ A count of 0, or above 64, throws `CurlException` with `Code` `FailedInit`, `cur
 
 The program stops the server in a `finally` block.
 
-A failed segment, or a server that cannot honour ranges, is a different task: to fetch one range, use <<http-download-a-byte-range-in-csharp>>; to finish a download that broke off, <<http-resume-an-interrupted-download-in-csharp>>.
+This is the wrong recipe for fetching one part of a file: use <<http-download-a-byte-range-in-csharp>>; to finish a download that broke off, <<http-resume-an-interrupted-download-in-csharp>>.
 
 include::.generated/claims.adoc[]
 

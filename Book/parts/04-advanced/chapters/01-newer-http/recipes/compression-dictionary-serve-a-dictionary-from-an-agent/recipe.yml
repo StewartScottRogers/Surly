@@ -104,3 +104,11 @@ cases:
     expect:
       exit: 0
       stdout-matches: '\Atool error True\n[^\n]*option --compression-dictionary: the keys are match, match-dest and id'
+
+  - id: nothing-over-http
+    claim: From an http address curl keeps no dictionary, so with the option the page comes whole, 637 bytes, exit code 0.
+    program: serve-dictionary.cs
+    args: [http]
+    expect:
+      exit: 0
+      stdout: "with the option: exit code 0, 637 bytes, page intact True\n"

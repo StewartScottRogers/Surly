@@ -15,7 +15,7 @@ tier: advanced
 surl-options: [--directory, --cert, --key, --http3]
 curl-options: [--masque, --http3-only, --http3, --cacert, --extended-help, -s, -S, -o, -w]
 exit-codes: [0, 2, 6, 7]
-references: [rfc9298, rfc9484, rfc9297, rfc9114, curl-adr-1153, curl-adr-1115, curl-adr-1122, surl-readme]
+references: [rfc9298, rfc9484, rfc9297, rfc9114, curl-adr-1153, curl-adr-1115, curl-adr-1122, surl-readme, curl-manual]
 
 fixtures:
   site/hello.txt: "hello from surl\n"

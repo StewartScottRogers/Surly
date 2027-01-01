@@ -118,7 +118,7 @@ cases:
     args: [changed, "{{port}}"]
     expect:
       exit: 56
-      stdout: "kept report.json: exitCode 0, 35 bytes\ndigest: checked, Content-Digest sha-256=:yspsFetMY9MEhA8xujCnPCS9YIqoseE/bXr6C/olktg=:\nrefused report.json: exitCode 56, failure CurlExit\ncurl: (56) Content-Digest sha-256 does not match the response body\non disk: report.json.part missing, report.json written\n"
+      stdout: "kept report.json: exitCode 0, 35 bytes\ndigest: checked, Content-Digest sha-256=:yspsFetMY9MEhA8xujCnPCS9YIqoseE/bXr6C/olktg=:\nrefused report.json: exitCode 56, tool error, failure CurlExit\ncurl: (56) Content-Digest sha-256 does not match the response body\non disk: report.json.part missing, report.json written\n"
 
   - id: changed-repr
     claim: 'A Repr-Digest that does not match is refused the same way, exitCode 56, naming Repr-Digest.'
@@ -126,7 +126,7 @@ cases:
     args: [changed-repr, "{{port}}"]
     expect:
       exit: 56
-      stdout: "kept report.json: exitCode 0, 35 bytes\ndigest: checked, Content-Digest sha-256=:yspsFetMY9MEhA8xujCnPCS9YIqoseE/bXr6C/olktg=:\nrefused report.json: exitCode 56, failure CurlExit\ncurl: (56) Repr-Digest sha-256 does not match the response body\non disk: report.json.part missing, report.json written\n"
+      stdout: "kept report.json: exitCode 0, 35 bytes\ndigest: checked, Content-Digest sha-256=:yspsFetMY9MEhA8xujCnPCS9YIqoseE/bXr6C/olktg=:\nrefused report.json: exitCode 56, tool error, failure CurlExit\ncurl: (56) Repr-Digest sha-256 does not match the response body\non disk: report.json.part missing, report.json written\n"
 
   - id: to-stdout
     claim: 'Without -o the refused body is already in the answer''s standardOutput when the tool reports exitCode 56, so an agent must read exitCode before it uses the body.'

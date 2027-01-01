@@ -3,6 +3,15 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run. The stand-in cases need `python3` on PATH; here it was a copy of python.exe in a temporary environment.
+
+1. Serious: the printed Solution, run.sh and run.ps1 did not start `surl`. The build prints only servers whose port the Solution command names, and the target's port was named only in the gateway command. The Solution URL is now `http://surl.test:{{port}}/hello.txt`, and the Discussion says the gateway maps the name whatever the port.
+2. Added how to stop the three background servers.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against `Book/REVIEW.md` items 1 to 14. I read `recipe.yml`, `recipe.adoc`, `verified.yml` and `ohttp.py`, ran `lint.py` (no findings for this recipe) and ran `verify.py ohttp-relay-send-a-request-through-oblivious-http` on Windows with the newest `.rel` pins: verified, all 21 cases pass.
 
 1. Fixed (item 4). The Discussion said that with a keys file "the transfer itself contacts only the relay". No case proves it: `keys-from-a-file` shows only that the transfer works, and `ohttp.log` does not record key fetches. I reworded it to what the case proves: "the transfer reads the keys from that file". I changed no case.

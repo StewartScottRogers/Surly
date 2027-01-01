@@ -21,7 +21,7 @@ The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`
 
 `start_server` serves `tool-2.4.1.bin` from memory through `files`, and `put_file` changes it in the running server, which is how the later scenarios stand in for a mirror that started serving something other than the release (<<surl-readme>>).
 
-The `curl` tool runs `curl` in process with the arguments given in `args`, so it takes the same options as the console twin. It answers in JavaScript Object Notation (JSON) text: `exitCode`, `standardOutput` and `standardError`, each with its `content`, and `failure`. Every file `-o` writes must lie inside `CURL_MCP_ROOT`.
+The `curl` tool runs `curl` in process with the arguments given in `args`, so it takes the same options as the console twin. It answers in JavaScript Object Notation (JSON) text: `exitCode`, `standardOutput` and `standardError`, each with its `content`, and `failure`.
 
 `--checksum sha256:<digest>` makes `curl` hash the body as it arrives and compare it with the digest when the transfer ends. The algorithms are the Secure Hash Algorithms of the Secure Hash Standard, `sha1` to `sha512-256` (<<fips180-4>>). A digest given without its algorithm is a usage error, `exitCode` 2, and the message names them all.
 

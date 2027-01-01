@@ -32,7 +32,9 @@ The relay passes the bytes on. The gateway opens them, makes the request to the 
 
 `--ohttp-relay` takes the relay's address as a URL (Uniform Resource Locator) and turns the feature on. `--ohttp-keys` names where the gateway's key configuration comes from: a value starting `http://` or `https://` is fetched as `application/ohttp-keys`, anything else is read as a file.
 
-The target here is `surl.test`, a name only this gateway knows (its `--host`). The Solution working is the proof the request went the long way round. Without `--ohttp-relay` the same URL fails at once with exit `6`, `Could not resolve host`.
+The target here is `surl.test`, a name only this gateway knows (its `--host`). The gateway maps the name to `surl`{apos}s address, whatever port the URL carries.
+
+The Solution working is the proof the request went the long way round. Without `--ohttp-relay` a URL with that name fails at once with exit `6`, `Could not resolve host`.
 
 The two servers in this recipe each write one line to `ohttp.log` for every request they see. With `-A my-agent` and `-H "X-Secret: s3cret"`, the relay's line names your address and only the headers `curl` puts on its own post: `Accept`, `Content-Length`, `Content-Type`, `Host` and `curl`{apos}s default `User-Agent`.
 
@@ -71,6 +73,7 @@ On the `surl` side, `--directory site` serves the files under `site` (<<surl-rea
 This recipe is the wrong choice when hiding your address is not the point: a relay and a gateway add a round trip and two servers to trust. To reach a server your network does not route to, use a proxy, as <<http-run-a-test-proxy>> does. To carry QUIC through a proxy, see <<masque-run-http3-through-a-masque-proxy>>.
 
 Upstream curl has no Oblivious HTTP; it is one of the features the Curl port adds (<<curl-adr-1157>>).
+The Solution leaves `surl`, the gateway and the relay running in the background. Stop them with `kill %1 %2 %3`.
 
 include::.generated/claims.adoc[]
 

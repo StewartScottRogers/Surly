@@ -15,23 +15,25 @@ Send, through a `CurlClient`, a `CurlRequest` for the file that is the dictionar
 
 include::.generated/solution.adoc[]
 
-This works the same on Linux, macOS and Windows.
-
 ==== Discussion
 
-Compression Dictionary Transport lets a server compress a response against a file the client already holds, usually the previous version of the same script (<<rfc9842>>). Version 2 of a script that differs from version 1 by two characters then crosses the network as a few dozen bytes. Here `app.v2.js` is 252 bytes, and arrives as 55.
+Compression Dictionary Transport lets a server compress a response against a file the client already holds, usually the previous version of the same script (<<rfc9842>>).
+
+Version 2 of a script that differs from version 1 by two characters then crosses the network as a few dozen bytes. Here `app.v2.js` is 252 bytes, and arrives as 55 in `dcb`, which is Brotli with a dictionary.
 
 `Curl.Api` takes the options of `curl --extended-help` on `CurlRequest.ExtensionOptions`, a list of name and value pairs named without the leading dashes (<<curl-adr-1625>>). So `--compression-dictionary dicts` is `new("compression-dictionary", "dicts")`, with the folder's full path.
 
-A `CurlClient`, made once with `CurlClient.Create()`, sends every request, and the option is read from each request, not from the client.
+A `CurlClient`, made once with `CurlClient.Create()`, sends the requests, and the option goes on each request.
 
 The folder is the store (<<curl-adr-1154>>). When a response carries `Use-As-Dictionary`, `Curl.Api` keeps the body there under the hexadecimal form of its Secure Hash Algorithm 256 (SHA-256) hash, with `.dictionary` after it, beside a `.metadata` file of what it needs to match it later.
 
-`Curl.Api` does this over `https` alone, as RFC 9842 asks (<<rfc9842>>), on loopback too. So both servers here have a certificate for Transport Layer Security (TLS), which the `openssl` line makes. `CertificateAuthorityFile` in `CurlTlsPeerOptions`, the `Origin` of the client's `CurlTlsOptions`, has the client trust it.
+`Curl.Api` does this over `https` alone, as RFC 9842 asks (<<rfc9842>>), on loopback too: from an `http` server that offers a dictionary it stores nothing. The `http` case's server offers one with a `SurlCompressionDictionary` in `SurlServerOptions.CompressionDictionaries`.
+
+So both `https` servers here have a certificate for Transport Layer Security (TLS), which the `openssl` line makes. `CertificateAuthorityFile` in `CurlTlsPeerOptions`, the `Origin` of the client's `CurlTlsOptions`, has the client trust it.
 
 The server's `Use-As-Dictionary` header has a `match`, a pattern of the Uniform Resource Locators (URLs) the dictionary is good for, here `/app.*.js` on the same site, and an `id`, a name the server chooses, here `app`.
 
-On a later request to a URL the pattern covers, `Curl.Api` sends three headers: `Available-Dictionary`, the stored dictionary's SHA-256 hash, `Dictionary-ID`, its `id`, and `Accept-Encoding: dcb, dcz`, which says it can take either coding.
+On a later request to a URL the pattern covers, `Curl.Api` sends three headers: `Available-Dictionary`, the stored dictionary's SHA-256 hash, `Dictionary-ID`, its `id`, and `Accept-Encoding: dcb, dcz`, which says it can take either coding: Brotli or Zstandard, each with a dictionary.
 
 A request to a URL outside the pattern, such as `/lib.js`, carries none of them; nor did the first request, made before it held anything. The dictionary's own URL is covered by `/app.*.js` too, so fetching `app.v1.js` again offers the stored copy.
 
@@ -49,11 +51,11 @@ That `Curl.Api` turns those few bytes back into `app.v2.js` is the proof that it
 
 Without the extension option the request names no dictionary, and the site sends `app.v2.js` as it is: the option costs nothing on the network when no dictionary matches.
 
-A `dcb` or `dcz` body whose header names some other dictionary fails the transfer as a `CurlException` whose `Code` is `BadContentEncoding`, 61, the code for a body it cannot decode. The site does it on purpose for `?coding=wrong-hash`.
+A `dcb` body whose header names some other dictionary fails the transfer as a `CurlException` whose `Code` is `BadContentEncoding`, 61, the code for a body it cannot decode. The site does it on purpose for `?coding=wrong-hash`.
 
 A `Surl.Api` server given no dictionary, a `SurlServer` that `SurlServer.StartAsync` starts from a `SurlServerOptions` whose `Files` hold the scripts, serves the same two files as they are. The program checks the response headers for `Use-As-Dictionary` and finds none, so the option changes nothing there: the files arrive whole and the store folder stays empty.
 
-Use this recipe for a test of a site that serves dictionary-compressed responses, to check what it sends a client that kept the dictionary. To ask for ordinary compression with no dictionary, no extension option is needed.
+Use this recipe for a test of a site that serves dictionary-compressed responses, to check what it sends a client that kept the dictionary.
 
 include::.generated/claims.adoc[]
 

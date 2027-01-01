@@ -38,9 +38,9 @@ Those packets carry the target's address, so the target must be an address; a ho
 
 The proxy decides what it will carry. Any answer to the upgrade other than `101` is exit `7`, and the message names the status. This proxy answers `403` for a name it cannot resolve and `404` for a path it does not serve, the usual sign that the template was copied wrong. A proxy that nobody answers at is exit `7` too, `Failed to connect`.
 
-`--masque` carries UDP and nothing else, and `curl` does not go around it. A transfer that needs TCP, because neither `--http3` nor `--http3-only` is given or because a redirect leads to `http://`, fails with exit `7`. Nothing reaches the server by a road you did not choose.
+`--masque` carries UDP and nothing else, and `curl` does not go around it. A transfer that needs TCP, because neither `--http3` nor `--http3-only` is given, fails with exit `7`. Nothing reaches the server by a road you did not choose.
 
-`--http3-only` means HTTP/3 or nothing. Without `--masque`, `--http3` means HTTP/3 if it works and TCP if it does not. With `--masque` there is no such fallback, so the two do the same, and `--http3-only` is the one that says so.
+`--http3-only` means HTTP/3 or nothing. Without `--masque`, `--http3` means HTTP/3 if it works and TCP if it does not (<<curl-manual>>). With `--masque` there is no such fallback, so the two do the same, and `--http3-only` is the one that says so.
 
 A template `curl` cannot use is a bad command line, exit `2`, before anything is sent: one that names neither pair of variables, one that names `{target_host}` without `{target_port}`, or one whose scheme is not `http` or `https`.
 
@@ -51,6 +51,8 @@ An `https` template reaches the proxy over Transport Layer Security (TLS), and `
 On the `surl` side, `--directory site` serves the files under `site`, `--cert` and `--key` name the certificate and its key, and `--http3` serves HTTP/3 over QUIC beside HTTP/2 over TCP on the same port (<<surl-readme>>). The certificate names both `surl.test` and `127.0.0.1`, and `--cacert server.pem` has `curl` trust it.
 
 `-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the HTTP version used.
+
+Stop the two servers with `kill %1 %2`.
 
 If your proxy relays only TCP, this is the wrong recipe: ask for HTTP/2 over a CONNECT tunnel, as <<https-tunnel-through-a-proxy>> does. If the server is reachable without a proxy, <<https-serve-http3>> is all you need.
 
@@ -64,4 +66,4 @@ include::.generated/claims.adoc[]
 * <<https-serve-http3>> for the HTTP/3 server on its own.
 * <<https-tunnel-through-a-proxy>> for a proxy that carries TCP only.
 * <<wireguard-fetch-through-a-wireguard-tunnel>> for a tunnel `curl` makes itself.
-* <<rfc9298>>, <<rfc9484>>, <<rfc9297>>, <<curl-adr-1153>>.
+* <<rfc9298>>, <<rfc9484>>, <<rfc9297>>, <<rfc9114>>, <<curl-adr-1153>>, <<curl-adr-1115>>, <<curl-adr-1122>>, <<curl-manual>>, <<surl-readme>>.

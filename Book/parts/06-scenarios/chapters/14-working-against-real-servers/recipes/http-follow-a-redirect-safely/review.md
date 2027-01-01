@@ -17,3 +17,12 @@ All fixed by the reviewer.
 6. **Item 3.** The first Solution command discards its output, so it does not "show" that `surl` serves the file. Now "checks".
 7. **Item 8.** The login cases need a second `surl` that the Solution does not start, and the Discussion did not give its command. Added it, and `kill %3`.
 8. **Item 14.** Split the two paragraphs over 60 words (the stand-in, and the real server), and the scheme paragraph, which finding 1 made longer.
+
+## Review of 2027-01-01
+
+Verdict: accept with fixes
+
+Reviewed on 2027-01-01 by a reviewer who did not write the recipe, against `Book/REVIEW.md` items 1 to 14 and the changes since 2026-12-27. `lint.py` and `verify.py --no-write` were run on Windows with the pins of Surl 1.0.0 and Curl 1.0.2, after the fixes: verified. The sections above describe earlier text.
+
+1. Wrong commands: the Solution starts three servers, not two; the stop line is now `kill %1 %2 %3`, and `kill %4` for the private one.
+2. Item 4: removed the untestable paragraph about `curl` before v0.4.0-preview.33.

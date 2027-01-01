@@ -41,7 +41,7 @@ cases:
       stdout: "kept tool-2.4.1.bin: 24 bytes\nrefused tool-2.4.1.bin: 61 BadContentEncoding\nchecksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:f1c824321ab6e4b1a5ff729584be465ed1bbc6b2fa06c1feaf9962b5494bb5c5\non disk: tool-2.4.1.bin tool 2.4.1, as released; .part gone\n"
 
   - id: no-algorithm-refused
-    claim: A digest given without its algorithm is refused before any transfer, as a CurlException with code 2, named FailedInit, whose message names the accepted algorithms.
+    claim: A digest given without its algorithm is refused, as a CurlException with code 2, named FailedInit, whose message names the accepted algorithms.
     program: install-download.cs
     args: [no-algorithm]
     expect:
@@ -55,3 +55,11 @@ cases:
     expect:
       exit: 22
       stdout: "refused tool-2.5.0.bin: 22 HttpReturnedError\nThe requested URL returned error: 404 (--checksum verifies no error response)\n"
+
+  - id: missing-file-unchecked
+    claim: Without the checksum option a 404 throws nothing; SendAsync returns an ordinary CurlResponse with status 404.
+    program: install-download.cs
+    args: [missing-unchecked]
+    expect:
+      exit: 0
+      stdout: "no digest: CurlResponse, status 404\n"

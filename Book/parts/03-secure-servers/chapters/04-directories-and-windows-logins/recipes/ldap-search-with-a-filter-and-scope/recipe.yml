@@ -126,6 +126,23 @@ cases:
       exit: 39
       stdout-matches: '\Acurl: \(39\) LDAP remote: [^\n]*(?i:no such object)[^\n]*\n\Z'
 
+  - id: no-user-on-windows
+    claim: With no -u, curl on Windows tries to log in as the Windows user, which this server has not been told to accept, and exits 38 even with --allow-anonymous.
+    platforms: [windows]
+    run: 'curl -s -S "ldap://127.0.0.1:{{port}}/ou=people,dc=example,dc=com?cn?one?(cn=alice)"'
+    expect:
+      exit: 38
+      stdout: ""
+      stderr-contains: "Authentication Method Not Supported"
+
+  - id: empty-login-on-windows
+    claim: An empty login, -u with only a colon, is an anonymous bind on Windows, which --allow-anonymous accepts, exit 0.
+    platforms: [windows]
+    run: 'curl -u : "ldap://127.0.0.1:{{port}}/ou=people,dc=example,dc=com?mail?one?(sn=B*)"'
+    expect:
+      exit: 0
+      stdout-matches: '\ADN: cn=bob,ou=people,dc=example,dc=com\n\tmail: bob@example.com\n\n\n?\Z'
+
   - id: anonymous-refused
     claim: Without --allow-anonymous, a search after an anonymous bind (-u with an empty name and password) is refused inappropriateAuthentication, and curl exits 38, the code for a failed bind; WinLDAP names the result.
     platforms: [windows]

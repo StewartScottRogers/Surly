@@ -35,7 +35,9 @@ A header given with `-H` becomes a `TryAddWithoutValidation` call in the C# and 
 
 The body{apos}s `Content-Type`, `application/x-www-form-urlencoded`, goes on the content{apos}s headers in the C# and in `-ContentType` in the PowerShell.
 
-`surl` answers that `POST` with 401 Unauthorized (<<rfc9110>>): every HTTP method other than `GET` and `HEAD` needs a login by default, so that a client nobody checked cannot write to the server; `--allow-anonymous` in `start_server`{apos}s `arguments` would loosen that (<<surl-readme>>).
+`surl` answers that `POST` with 401 Unauthorized (<<rfc9110>>): it needs a login by default, so that a client nobody checked cannot write to the server (<<surl-readme>>).
+
+`--allow-anonymous` in `start_server`{apos}s `arguments` lets the `POST` past the login. A served file still takes none, so the answer is then 405 Method Not Allowed.
 
 The refusal is still an answer, so `exitCode` is 0. The file is written all the same; the code sends the request `curl` sent, refusal and all.
 
@@ -49,7 +51,7 @@ When nothing listens, here after `stop_server` stopped the server, the fetch fai
 
 A folder that does not exist is the quiet failure. `nosuch/get.cs` is not written, `exitCode` is 0 and the call is no tool error; only a warning in `standardError` says so, and `-s` would hide it. An agent should check the file exists.
 
-`-` for standard output is refused with `exitCode` 2 and a message naming the option, since the code would be mixed with the body in `standardOutput`. Give a file name and read it back.
+`--csharp -`, standard output, is refused with `exitCode` 2 and a message naming the option, since the code would be mixed with the body in `standardOutput`. Give a file name and read it back.
 
 A file outside `CURL_MCP_ROOT`, such as `../get.cs`, is refused by `curl-mcp` before `curl` runs: a tool error with `failure` kind `PathRefused` naming `--csharp`, and `exitCode` null because nothing ran. To write elsewhere, give `curl-mcp` a root that holds that place.
 

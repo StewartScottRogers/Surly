@@ -23,11 +23,13 @@ Each is a Structured Fields Dictionary (<<rfc9651>>): an algorithm name, then th
 
 The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The first argument after `--` picks the scenario; the second is the API's port.
 
-`surl-mcp`{apos}s `start_server` serves the reports, from memory on a free port, and answers its address in `bound_urls`. Its `arguments` take `surl`{apos}s own `--add-header`, which gives a path a field to send: here a digest, right or wrong on purpose (<<surl-readme>>). `surl` does not check a digest it is sent, so the API that takes the orders is `digest-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+`surl-mcp`{apos}s `start_server` serves the reports, from memory on a free port, and answers its address in `bound_urls`. Its `arguments` take `surl`{apos}s own `--add-header`, which gives a path a field to send: here a digest, right or wrong on purpose (<<surl-readme>>).
+
+`surl` does not check a digest it is sent (the console twin{apos}s case `surl-does-not-check`), so the API that takes the orders is `digest-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
 
 To a `POST` it answers one line for each digest field of the request, `matches`, `does not match` or `not sent`, with a correct `Content-Digest` on that answer.
 
-`curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers in JavaScript Object Notation (JSON) text: `exitCode`, `standardOutput` and `standardError`, each with its `content`, and `failure` when `curl` exits nonzero. Every file `-o` writes, and every file `--data-binary @` reads, must lie inside `CURL_MCP_ROOT`.
+`curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers in JavaScript Object Notation (JSON) text: `exitCode`, `standardOutput` and `standardError`, each with its `content`, and `failure` when `curl` exits nonzero.
 
 `--content-digest` does three things there, as on the console (<<curl-adr-1094>>). Every request asks for the server's digests with `Want-Content-Digest` and `Want-Repr-Digest`, preferring SHA-256 (Secure Hash Algorithm, 256-bit) to SHA-512. A body given with `--data-binary` gets its SHA-256 in both `Content-Digest` and `Repr-Digest`. And the answer's body is hashed as it arrives and compared with the answer's own fields.
 

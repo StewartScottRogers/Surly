@@ -9,6 +9,7 @@ New-Item -ItemType Directory -Force -Path 'site/.surl/dns', 'site' | Out-Null
 cmd /c 'openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"'
 $server0 = Start-Process surl -ArgumentList '--directory', 'site', 'dns://127.0.0.1:8080/', 'http://127.0.0.1:8081/' -PassThru -NoNewWindow
 $server1 = Start-Process python3 -ArgumentList 'odoh.py', 'target', '8082', '127.0.0.1:8080' -PassThru -NoNewWindow
-$server2 = Start-Process python3 -ArgumentList 'odoh.py', 'proxy', '8084', '--https', '127.0.0.1:8083', '--cacert', 'server.pem' -PassThru -NoNewWindow
+$server2 = Start-Process python3 -ArgumentList 'odoh.py', 'target', '8083', '127.0.0.1:8080', '--tls', 'server.pem', 'server.key' -PassThru -NoNewWindow
+$server3 = Start-Process python3 -ArgumentList 'odoh.py', 'proxy', '8084', '--https', '127.0.0.1:8083', '--cacert', 'server.pem' -PassThru -NoNewWindow
 Start-Sleep 1
-try { curl.exe -sS --max-time 10 --odoh-proxy http://127.0.0.1:8084/proxy --odoh-target http://127.0.0.1:8082/dns-query http://api.example.test:8081/status.txt } finally { Stop-Process $server0; Stop-Process $server1; Stop-Process $server2 }
+try { curl.exe -sS --max-time 10 --odoh-proxy http://127.0.0.1:8084/proxy --odoh-target http://127.0.0.1:8082/dns-query http://api.example.test:8081/status.txt } finally { Stop-Process $server0; Stop-Process $server1; Stop-Process $server2; Stop-Process $server3 }

@@ -36,7 +36,7 @@ fixtures:
     #   Every file reports the same last-modified time, so a listing reads the same on every run.
     # GET gives a file's bytes. Any other method is answered 405.
     # /locked/ answers PROPFIND 403; /garbled/ answers 207 with a body that is not XML;
-    # /escape/ lists an entry whose href climbs out of the collection.
+    # /escape/ lists a file, kept.txt, and an entry whose href climbs out of the collection.
     # Usage: python3 dav-server.py <port>
     import os
     import sys
@@ -88,7 +88,9 @@ fixtures:
                 self.answer(207, b"this is not a multistatus body\n", "application/xml")
                 return
             if self.path == "/escape/":
-                responses = entry("/escape/", ROOT) + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+                responses = (entry("/escape/", ROOT)
+                           + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+                           + entry("/escape/kept.txt", os.path.join(ROOT, "notes.txt")))
             else:
                 path = self.local()
                 if not os.path.exists(path):
@@ -106,6 +108,8 @@ fixtures:
 
         def do_GET(self):
             path = self.local()
+            if self.path == "/escape/kept.txt":
+                path = os.path.join(ROOT, "notes.txt")
             if not os.path.isfile(path):
                 self.answer(404, b"no such file\n")
                 return
@@ -191,7 +195,7 @@ cases:
     args: [escape, "{{port}}"]
     expect:
       exit: 1
-      stdout: "curl: exitCode 23, failure CurlExit, tool error: yes\nstandardOutput:\nrefused\t/escape/../outside.txt\nerror: curl: (23) --webdav-sync: the copy is incomplete, refused /escape/../outside.txt\n"
+      stdout: "curl: exitCode 23, failure CurlExit, tool error: yes\nstandardOutput:\nrefused\t/escape/../outside.txt\ndownloaded\tsafe/kept.txt\nerror: curl: (23) --webdav-sync: the copy is incomplete, refused /escape/../outside.txt\n"
 
   - id: not-207-is-22
     claim: A PROPFIND answered with anything but 207, here 403, ends with exit code 22, which curl-mcp reports as a tool error of kind CurlExit, and the message says which status came back.

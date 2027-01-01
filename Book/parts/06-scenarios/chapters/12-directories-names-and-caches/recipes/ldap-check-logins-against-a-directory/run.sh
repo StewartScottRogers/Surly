@@ -29,6 +29,7 @@ printf '%s\n' 'svcpass' > svc.pass
 printf '%s\n' 'q3 total: 1200' > site/report.txt
 printf '%s\n' 'q3 total: 1200' > open-site/report.txt
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+surl -v --log-file ldap.log --directory dir --cert server.pem --key server.key -u alice:wonderland -u bob:builder -u svc:svcpass ldap://127.0.0.1:8080/ &
 surl -v --log-file web.log --directory site --cert server.pem --key server.key -u ops:opspass --user-ldap "ldap://127.0.0.1:8080/ou=people,dc=example,dc=com;bind-dn=cn=svc,dc=example,dc=com;bind-password-file=svc.pass;ca-file=server.pem" https://127.0.0.1:8081/ &
 sleep 1
 curl -sS --cacert server.pem -u alice:wonderland https://127.0.0.1:8081/report.txt

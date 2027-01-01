@@ -136,6 +136,13 @@ cases:
       exit: 0
       stderr-contains: '> Dictionary-ID: "diner"'
 
+  - id: curl-sends-the-hash
+    claim: On the same request curl sends the SHA-256 hash of the stored template.html in Available-Dictionary.
+    run: curl --cacert server.pem --compression-dictionary dicts -s -v -o monday.html https://127.0.0.1:{{port}}/pages/monday.html
+    expect:
+      exit: 0
+      stderr-contains: '> Available-Dictionary: :J/e03OotcSkrSOohM7GKfGa3/4XGMxKohMmjpyjBc50=:'
+
   - id: whole-without-the-option
     claim: A client that names no dictionary, here curl without its option, gets all 637 bytes, with a Vary field that tells a cache what the answer depends on.
     run: curl --cacert server.pem -s -o {{null}} -w "%{size_download} bytes, Vary %header{vary}\n" https://127.0.0.1:{{port}}/pages/monday.html

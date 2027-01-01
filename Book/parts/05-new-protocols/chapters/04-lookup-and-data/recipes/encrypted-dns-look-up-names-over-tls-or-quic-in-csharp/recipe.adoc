@@ -31,11 +31,13 @@ The lookup verifies the server{apos}s certificate with the request{apos}s own tr
 
 The extension reads a certificate file, so `CertificateAuthorityFile` takes the file the program wrote. The file is its own authority, so verification stays on. `VerifyPeer = false` is `-k`: it also works here, and it accepts any certificate, so it is for a test only.
 
-With neither, the certificate is not trusted and the lookup fails. A self-made certificate proves nothing about who is answering, and an encrypted lookup that accepts any answerer hides nothing, so refusing it is the default; the two options above are the loosening. `SendAsync` throws `CurlException` with curl error `6`, could not resolve host, the same code a name the zone does not hold, `old-api.example.test`, gives.
+With neither, the certificate is not trusted and the lookup fails. A self-made certificate proves nothing about who is answering, and an encrypted lookup that accepts any answerer hides nothing, so refusing it is the default; the two options above are the loosening.
+
+`SendAsync` throws `CurlException` with curl error `6`, could not resolve host, the same code a name the zone does not hold, `old-api.example.test`, gives.
 
 `dns-over-quic`, `--dns-over-quic` on the command line, is the other option of the pair, and only one of the two may be named on a request: both together are refused before any lookup, with curl error `2`, as the command line refuses them.
 
-Aimed at the DoQ listener of this server, with the same certificate file, it finds the name and the fetch succeeds (<<curl-adr-1070>>). Versions of `Curl.Api` before 0.4.0-preview.33 checked a DoQ server{apos}s certificate against the system{apos}s trust store alone, so there the lookup fails with curl error `6`.
+Aimed at the DoQ listener of this server, with the same certificate file, it finds the name and the fetch succeeds (<<curl-adr-1070>>).
 
 The program exits `0` when the fetch is answered. It exits `1` when `SendAsync` throws, and the line it prints names the host and the curl error code.
 

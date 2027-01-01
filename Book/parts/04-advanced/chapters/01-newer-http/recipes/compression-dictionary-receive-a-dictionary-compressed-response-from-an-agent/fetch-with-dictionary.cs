@@ -10,6 +10,7 @@
 //   wrong     fetch app.v2.js compressed against a dictionary curl did not offer
 //   surl      the same two fetches from a surl-mcp server
 //   transfer  fetch app.v2.js with curl-mcp's transfer tool
+//   http      fetch twice over plain http from a surl-mcp server that offers a dictionary
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Diagnostics;
@@ -38,6 +39,7 @@ CurlAnswer lastAnswer = scenario switch
     "wrong" => await FetchAgainstTheWrongDictionaryAsync(curl, siteUrl),
     "surl" => await FetchFromSurlAsync(curl, workingFolder),
     "transfer" => await FetchWithTransferAsync(curl, siteUrl),
+    "http" => await FetchOverPlainHttpAsync(curl, workingFolder),
     _ => throw new ArgumentException($"no such case: {scenario}"),
 };
 
@@ -139,6 +141,26 @@ static async Task<CurlAnswer> FetchFromSurlAsync(McpClient curl, string workingF
     int offersOfADictionary = responseHeads.Count(head => head.Contains("use-as-dictionary:", StringComparison.OrdinalIgnoreCase));
     Console.WriteLine($"surl's responses: {responseHeads.Count}, with Use-As-Dictionary: {offersOfADictionary}");
     return fromSurl;
+}
+
+// surl-mcp offers app.v1.js as a dictionary over plain http; curl takes no dictionary from it.
+static async Task<CurlAnswer> FetchOverPlainHttpAsync(McpClient curl, string workingFolder)
+{
+    await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = new[] { "--compression-dictionary", "/app.v1.js;match=/app.*.js;id=app" },
+        ["files"] = new Dictionary<string, string> { ["app.v1.js"] = File.ReadAllText("site/app.v1.js") },
+    });
+    string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "app.v1.js";
+
+    CurlAnswer first = await RunCurlAsync(curl, ["--compression-dictionary", "dicts-http", "-s", "-o", "http.js", "-w", "%header{use-as-dictionary}", url]);
+    Console.WriteLine($"offered: {first.StandardOutput}");
+    CurlAnswer second = await RunCurlAsync(curl, ["--compression-dictionary", "dicts-http", "-s", "-o", "http.js", "-w", "%{size_download}", url]);
+    int storedFileCount = Directory.Exists("dicts-http") ? Directory.GetFiles("dicts-http").Length : 0;
+    Console.WriteLine($"over http: {second.StandardOutput} bytes, files in dicts-http: {storedFileCount}");
+    return second;
 }
 
 // transfer has no field for a dictionary store, so it names none.

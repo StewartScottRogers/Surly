@@ -31,7 +31,9 @@ On the client, a `CurlRequest` carries the proxy in `ExtensionOptions` as `masqu
 
 With `RecordExchanges` on, the proxy keeps a `MasqueTunnelEvent` for each tunnel. A `SurlEventQuery` for `SurlEventKind.MasqueTunnel` finds them. The one for a closed tunnel has the target and the datagrams counted each way, which is what to assert on when the client is your own.
 
-The proxy connects to loopback addresses only, so that nobody can use it to reach other machines. Any other target is `403`, with the reason in the `Proxy-Status` field. `AskForTunnelAsync` reads that field with .NET{apos}s own `HttpClient`: it sends what a MASQUE client sends first, an HTTP/1.1 upgrade to `connect-udp`, and stops there. An open tunnel is `101`. `--proxy-allow-origin` in `AdditionalArguments` adds a range (<<surl-readme>>).
+The proxy connects to loopback addresses only, so that nobody can use it to reach other machines. Any other target is `403`, with the reason in the `Proxy-Status` field. `--proxy-allow-origin` in `AdditionalArguments` adds a range (<<surl-readme>>).
+
+`AskForTunnelAsync` reads that field with .NET{apos}s own `HttpClient`: it sends what a MASQUE client sends first, an HTTP/1.1 upgrade to `connect-udp`, and stops there. An open tunnel is `101`.
 
 `--proxy-user` in the same list adds an account, and then every tunnel needs its login. Give it in the template, as `https://alice:s3cret@127.0.0.1:...`. A request without a login, or with the wrong password, is refused with `407`; `Curl.Api` reports it as a `CurlException` with `Code` `CouldntConnect`.
 

@@ -146,6 +146,7 @@ public sealed class WebDavMirrorTests
 
         Assert.AreEqual(WriteErrorExitCode, (int)failure.Code);
         StringAssert.Contains(failure.Message, "the copy is incomplete, refused /escape/../outside.txt");
+        Assert.IsTrue(File.Exists(Path.Combine(mirrorFolder, "kept.txt")));
         Assert.IsFalse(File.Exists(Path.Combine(mirrorFolder, "outside.txt")));
         Assert.IsFalse(File.Exists(Path.Combine(Path.GetDirectoryName(mirrorFolder)!, "outside.txt")));
     }

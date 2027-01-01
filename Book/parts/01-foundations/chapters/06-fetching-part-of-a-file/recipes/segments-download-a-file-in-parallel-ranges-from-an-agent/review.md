@@ -3,6 +3,14 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run.
+
+1. Reworded a garbled sentence about exit codes 2 and 22.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against `Book/REVIEW.md` (items 1 to 14) and `Book/AI.md`, reading `recipe.yml`, `recipe.adoc`, `segments.cs`, `mcp.json` and `verified.yml` (all four cases `pass` on Windows, 2026-12-11, curl-mcp 0.4.0.0, surl-mcp 0.1.18; verify.py was not re-run). `lint.py` reports one finding for this recipe, the link in finding 7. No case was changed and none was added.
 
 1. Fixed (item 9). SHA-256 was used without being spelled out. The Solution sentence now reads "Secure Hash Algorithm 256 (SHA-256)".

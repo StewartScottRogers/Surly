@@ -15,6 +15,8 @@ Give `curl` `--csharp` and `--powershell`, each with a file name; it runs the co
 
 include::.generated/solution.adoc[]
 
+Stop `surl` with `kill %1`.
+
 ==== Discussion
 
 `--libcurl` writes a command line as a C program. `--csharp` and `--powershell` are this project's counterparts for .NET: the first writes a C# program on `HttpClient` (<<dotnet-httpclient>>), the second a PowerShell script on `Invoke-RestMethod` (<<pwsh-invoke-restmethod>>). Either may be given alone. Upstream `curl` has neither (<<curl-adr-1138>>).
@@ -25,31 +27,39 @@ Neither option changes what `curl` does: the body still goes to standard output 
 
 `dotnet run get.cs` builds and runs it with .NET 10 or later; it fetches the same file from `surl` and prints it.
 
-Both files start with a comment that names the options this code never carries (<<curl-adr-1138>>). Under it, `get.ps1` is one `Invoke-RestMethod` line with the Uniform Resource Locator (URL), the method and `-MaximumRedirection 0`. It always adds `-SkipHeaderValidation`, since `curl` sends fields as given, and `-SkipHttpErrorCheck`, since `curl` does not fail on an error status. `pwsh -File get.ps1` runs it with PowerShell 7 and prints the same file.
+Both files start with a comment that names the options this code never carries (<<curl-adr-1138>>).
+
+Under that comment, `get.ps1` is one `Invoke-RestMethod` line with the Uniform Resource Locator (URL), the method and `-MaximumRedirection 0`. It always adds `-SkipHeaderValidation`, since `curl` sends fields as given, and `-SkipHttpErrorCheck`, since `curl` does not fail on an error status. `pwsh -File get.ps1` runs it with PowerShell 7 and prints the same file.
 
 A header given with `-H` becomes a `TryAddWithoutValidation` call in the C# and an entry in `-Headers` in the PowerShell. A body given with `-d` becomes a `ByteArrayContent` of its UTF-8 bytes, or `-Body` with the same bytes, and the method becomes `POST`.
 
 The body's `Content-Type`, `application/x-www-form-urlencoded`, goes on the content's headers in the C#, where `HttpClient` keeps it, and in `-ContentType` in the PowerShell.
 
-`surl` refuses that `POST` with 401 Unauthorized: it wants a login before it takes a `POST` (<<rfc9110>>). Run, `post.cs` gets the same 401 that `curl` got, which is the point: the generated code sends the request `curl` sent, refusal and all.
+`surl` refuses that `POST` with 401 Unauthorized (<<rfc9110>>): by default it wants a login before it takes one. Run, `post.cs` gets the same 401 that `curl` got: the generated code sends the request `curl` sent, refusal and all.
+
+`--allow-anonymous` on `surl` lets the `POST` past the login. A served file still takes none, so the answer is then 405 Method Not Allowed.
 
 One command with several URLs gives one program that sends them in the order given. `-L` sets `AllowAutoRedirect` and allows 50 redirects, `curl`{apos}s limit (<<curl-manual>>); `--compressed` sets `AutomaticDecompression` to every encoding. In the PowerShell each URL is its own `Invoke-RestMethod` line, with `-MaximumRedirection 50`.
 
-The code is the request, not the whole command, and some options do not survive the trip. The files say which: a `Left out` comment names each one your command used.
+The code is the request, not the whole command, and some options do not survive the trip. The files say which in `Left out` comments: the one at the top lists what is never carried, and one above a request names `-f` when you used it.
 
 `-f` makes `curl` exit 22, Hypertext Transfer Protocol (HTTP) error, for the missing file, but the generated code has no such check: the C# prints `surl`{apos}s `404 Not Found` and exits 0, and so does the PowerShell. Check `response.StatusCode` yourself, or leave out `-SkipHttpErrorCheck`, if a failure should stop the program.
 
-`-T` keeps its method, `PUT`, and its body: the file's text is written into the program, up to 1 mebibyte of it. So `put.cs` sends the file as it was when the code was written, not as it is when the code runs.
+`-T` keeps its method, `PUT`, and its body: a small file's text is written into the program. So `put.cs` sends the file as it was when the code was written, not as it is when the code runs.
+
+A body `curl` cannot read ahead, such as standard input with `-T -`, is not written. The program then throws and sends nothing (<<curl-adr-1138>>).
 
 A cookie given as `-b name=value` becomes a `Cookie` field. The Transport Layer Security (TLS) options, cookie files and retries are left out, since `HttpClient` and `Invoke-RestMethod` set them in ways too different for a partial mapping to be safe (<<curl-adr-1138>>).
 
-A login depends on how `curl` made it. `-u ann:secret` gives the user name and password, and `--digest` makes `curl` log in with Digest, which answers a question from the server and never sends the password (<<rfc7616>>), so it gets the file. The code cannot answer such a question: it holds no login, a comment says so, and `surl` answers it 401 Unauthorized.
+A login depends on how `curl` made it. `-u ann:secret` gives the user name and password, and `--digest` makes `curl` log in with Digest, which answers a question from the server and never sends the password (<<rfc7616>>), so it gets the file.
 
-Without `--digest`, `curl` sends the password itself, as a `Basic` `Authorization` field in base64 (<<rfc7617>>), and the code does too: `Basic YW5uOnNlY3JldA==` is `ann:secret` for anyone who reads the file. `surl` forbids that over `http` (<<surl-readme>>), 403 Forbidden. Do not keep such a file where a password in it would leak.
+The code cannot answer such a question: it holds no login, a comment says so, and `surl` answers it 401 Unauthorized.
+
+Without `--digest`, `curl` sends the password itself, as a `Basic` `Authorization` field in base64 (<<rfc7617>>), and the code does too: `Basic YW5uOnNlY3JldA==` is `ann:secret` for anyone who reads the file. `surl` forbids that over `http` (<<surl-readme>>), 403 Forbidden, unless it was started with `--allow-plaintext-auth`. Do not keep such a file where a password in it would leak.
 
 `-` for standard output is refused with exit 2 and a message naming the option: the code would be mixed with the response body on the same stream. Give a file name.
 
-`surl` serves `site` to anyone with `--directory site`; the second `surl` serves `locked` only to the account `--user ann:secret` adds. In the cases after the Solution, `-s` keeps `curl` quiet and `-o` with the null device throws a body away. The cases read each file back with a `file://` URL; any text editor does as well.
+`--directory site` makes `surl` serve that folder to anyone. The login cases use a second `surl`, which serves `locked` only to the account `--user ann:secret` adds. In the cases after the Solution, `-s` keeps `curl` quiet and `-o` with the null device throws a body away. The cases read each file back with a `file://` URL; any text editor does as well.
 
 This recipe turns a command into code once, at the console; to do it from a C# test, see <<code-generation-turn-a-command-into-csharp-in-csharp>>. To keep a record of what `curl` sent rather than code that sends it again, use <<har-record-transfers-to-a-har-file>>.
 
@@ -63,4 +73,4 @@ include::.generated/claims.adoc[]
 * <<code-generation-turn-a-command-into-csharp-from-an-agent>> for the same feature from an agent.
 * <<har-record-transfers-to-a-har-file>> for a record of the requests instead of code.
 * <<http-see-both-sides-of-a-request>> for a Digest login that `surl` accepts.
-* <<curl-adr-1138>>, <<dotnet-httpclient>>, <<pwsh-invoke-restmethod>>, <<rfc9110>>, <<rfc7617>>, <<surl-readme>>, <<curl-manual>>.
+* <<curl-adr-1138>>, <<dotnet-httpclient>>, <<pwsh-invoke-restmethod>>, <<rfc9110>>, <<rfc7616>>, <<rfc7617>>, <<surl-readme>>, <<curl-manual>>.

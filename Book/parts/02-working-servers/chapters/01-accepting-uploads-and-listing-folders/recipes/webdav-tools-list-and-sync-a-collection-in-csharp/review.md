@@ -3,6 +3,14 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run. The stand-in cases need `python3` on PATH; here it was a copy of python.exe in a temporary environment.
+
+1. "The other entries are copied" was unproven; the stand-in now lists `kept.txt` and the test asserts it.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against Book/REVIEW.md items 1 to 14, reading recipe.yml, recipe.adoc, verified.yml (verified 2026-12-11 on Windows, all nine cases pass) and the test program's use of the stream, cleanup and free port. I did not re-run verify.py. Lint reports 26 findings elsewhere in the book, none for this recipe.
 
 1. Item 14 (fixed): six Discussion paragraphs ran past 60 words. I split them: the `CurlClient`/`CurlRequest` paragraph, the test-class paragraph (class set-up, then the first test), the sync paragraph (current / replaced / kept extra file), the exit-code paragraph (the code `2` sentence now follows on its own line) and the stand-in server paragraph (what it is, what it serves, what it claims).

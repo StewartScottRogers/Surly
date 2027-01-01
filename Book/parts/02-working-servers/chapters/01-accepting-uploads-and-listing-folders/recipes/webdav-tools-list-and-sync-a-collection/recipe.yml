@@ -36,7 +36,7 @@ fixtures:
     #   Every file reports the same last-modified time, so a listing reads the same on every run.
     # GET gives a file's bytes. Any other method is answered 405.
     # /locked/ answers PROPFIND 403; /garbled/ answers 207 with a body that is not XML;
-    # /escape/ lists an entry whose href climbs out of the collection.
+    # /escape/ lists a file, kept.txt, and an entry whose href climbs out of the collection.
     # Usage: python3 dav-server.py <port>
     import os
     import sys
@@ -88,7 +88,9 @@ fixtures:
                 self.answer(207, b"this is not a multistatus body\n", "application/xml")
                 return
             if self.path == "/escape/":
-                responses = entry("/escape/", ROOT) + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+                responses = (entry("/escape/", ROOT)
+                           + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+                           + entry("/escape/kept.txt", os.path.join(ROOT, "notes.txt")))
             else:
                 path = self.local()
                 if not os.path.exists(path):
@@ -106,6 +108,8 @@ fixtures:
 
         def do_GET(self):
             path = self.local()
+            if self.path == "/escape/kept.txt":
+                path = os.path.join(ROOT, "notes.txt")
             if not os.path.isfile(path):
                 self.answer(404, b"no such file\n")
                 return
@@ -164,6 +168,13 @@ cases:
       exit: 0
       stdout: "> PROPFIND / HTTP/1.1\n> Depth: 1\n> Content-Type: application/xml; charset=utf-8\n< HTTP/1.1 207 Multi-Status\n"
 
+  - id: server-time-is-kept
+    claim: Each downloaded file gets the server's last-modified time as its own, here 1 December 2025 09:00 GMT, second 1764579600 of Unix time.
+    run: curl -sS -o {{null}} --webdav-sync dated http://127.0.0.1:{{port}}/ && python3 -c "import os; print(int(os.path.getmtime('dated/photos/rome.txt')))"
+    expect:
+      exit: 0
+      stdout: "1764579600\n"
+
   - id: second-sync-is-current
     claim: A second sync into the same folder, after the first has downloaded all three files, downloads nothing and writes current for each file, because each local copy has the server's length and last-modified time.
     run: curl -sS --webdav-sync again http://127.0.0.1:{{port}}/ && curl -sS --webdav-sync again http://127.0.0.1:{{port}}/
@@ -202,7 +213,9 @@ cases:
     run: curl -sS --webdav-sync safe http://127.0.0.1:{{port}}/escape/
     expect:
       exit: 23
-      stdout: "refused\t/escape/../outside.txt\n"
+      stdout-matches: '(?s)\A(?=.*refused\t/escape/\.\./outside\.txt\n)(?=.*downloaded\tsafe[\\/]kept\.txt\n).*\Z'
+      files:
+        safe/kept.txt: "Buy milk.\nCall the plumber.\n"
       stderr-contains: "curl: (23) --webdav-sync: the copy is incomplete, refused /escape/../outside.txt"
 
   - id: not-207-is-22
@@ -220,7 +233,7 @@ cases:
       stderr-contains: "curl: (8) The 207 Multistatus body was refused"
 
   - id: both-options-are-2
-    claim: --webdav-list and --webdav-sync together are refused with exit 2 before anything is sent.
+    claim: --webdav-list and --webdav-sync together are refused with exit 2.
     run: curl -sS --webdav-list --webdav-sync mirror http://127.0.0.1:{{port}}/
     expect:
       exit: 2

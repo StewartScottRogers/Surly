@@ -3,6 +3,16 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run. The stand-in cases need `python3` on PATH; here it was a copy of python.exe in a temporary environment.
+
+1. Removed "and has not taken before" (no case).
+2. Added how to stop the stand-in.
+3. Left: the Solution caption says "`surl` prints that it is listening" though no `surl` runs (build.py).
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against `Book/REVIEW.md` items 1 to 14, using `recipe.yml` (16 cases), `recipe.adoc`, the generated `.generated/solution.adoc` and `verified.yml`. `lint.py` exits 0; its only warnings are the two planned See Also recipes. I re-ran `python3 Book/build/verify.py privacy-pass-answer-a-private-token-challenge` with the pins in `.rel/p33` (Curl 8.23.0, Windows): status verified, all 16 cases pass. No case was changed or added.
 
 The earlier review's blocking finding is fixed. The stand-in now opens both ports before it makes its key, so a `curl` started right after it waits and is not refused. The fixture's header comment and the Discussion both say so.

@@ -30,7 +30,7 @@ cases:
     args: [changed]
     expect:
       exit: 61
-      stdout: "kept tool-2.4.1.bin: exitCode 0, 24 bytes\nrefused tool-2.4.1.bin: exitCode 61, failure CurlExit\ncurl: (61) checksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:f1c824321ab6e4b1a5ff729584be465ed1bbc6b2fa06c1feaf9962b5494bb5c5\non disk: tool-2.4.1.bin tool 2.4.1, as released; tool-2.4.1.bin.part missing\n"
+      stdout: "kept tool-2.4.1.bin: exitCode 0, 24 bytes\nrefused tool-2.4.1.bin: exitCode 61, tool error, failure CurlExit\ncurl: (61) checksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:f1c824321ab6e4b1a5ff729584be465ed1bbc6b2fa06c1feaf9962b5494bb5c5\non disk: tool-2.4.1.bin tool 2.4.1, as released; tool-2.4.1.bin.part missing\n"
 
   - id: changed-file-to-stdout
     claim: Without -o the changed bytes are already in the answer's standardOutput when the tool reports exitCode 61, so an agent must read exitCode before it uses them.
@@ -46,7 +46,7 @@ cases:
     args: [no-algorithm]
     expect:
       exit: 2
-      stdout: "refused tool-2.4.1.bin: exitCode 2, failure CurlExit\ncurl: (2) --checksum expects <alg>:<hex>: sha1, sha224, sha256, sha384, sha512, sha512-224 or sha512-256 and a digest of its length\n"
+      stdout: "refused tool-2.4.1.bin: exitCode 2, tool error, failure CurlExit\ncurl: (2) --checksum expects <alg>:<hex>: sha1, sha224, sha256, sha384, sha512, sha512-224 or sha512-256 and a digest of its length\n"
 
   - id: missing-file
     claim: With -f a file the server does not have fails first, exitCode 22, before any digest is taken, and nothing is written.
@@ -54,4 +54,4 @@ cases:
     args: [missing]
     expect:
       exit: 22
-      stdout: "refused tool-2.5.0.bin: exitCode 22, failure CurlExit\ncurl: (22) The requested URL returned error: 404\non disk: tool-2.5.0.bin missing\n"
+      stdout: "refused tool-2.5.0.bin: exitCode 22, tool error, failure CurlExit\ncurl: (22) The requested URL returned error: 404\non disk: tool-2.5.0.bin missing\n"

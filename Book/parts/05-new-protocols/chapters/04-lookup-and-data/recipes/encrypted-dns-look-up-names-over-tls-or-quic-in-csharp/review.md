@@ -17,3 +17,12 @@ Checked against Book/REVIEW.md items 1 to 14, reading recipe.yml, recipe.adoc, p
 10. Note for the verifier, not a defect: verified.yml lists Windows only. Linux and macOS are still to come.
 
 I changed no case.
+
+## Review of 2027-01-01
+
+Verdict: accept with fixes
+
+Reviewed on 2027-01-01 by a reviewer who did not write the recipe, against `Book/REVIEW.md` items 1 to 14 and the changes since 2026-12-27. `lint.py` and `verify.py --no-write` were run on Windows with the pins of Surl 1.0.0 and Curl 1.0.2, after the fixes: verified. The sections above describe earlier text.
+
+1. Item 4: removed the untestable sentence about `Curl.Api` before 0.4.0-preview.33.
+2. Item 14: split one long paragraph.

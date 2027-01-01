@@ -9,7 +9,7 @@ protocols: [masque]
 tier: advanced
 surface: mcp
 mcp-tools: [start_server, get_events, curl]
-surl-options: [--self-signed, --http3, --proxy-user]
+surl-options: [--self-signed, --http3, --proxy-user, --proxy-allow-origin]
 curl-options: [--masque, --http3-only, -k, -s, -S, --max-time]
 exit-codes: [0, 1]
 references: [rfc9298, surl-readme, curl-readme, curl-adr-1153]
@@ -27,14 +27,32 @@ cases:
       exit: 0
       stdout: "hello from surl\nconnect-udp tunnel closed, to our server: True, carried datagrams: True\n"
 
+  - id: tcp-is-not-carried
+    claim: Without --http3-only the fetch would use TCP, which the proxy does not carry, so the curl tool reports exit 7.
+    program: masque-proxy.cs
+    args: [tcp]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '^curl exit 7 curl: \(7\) --masque carries only UDP[^\n]*\n$'
+
+  - id: a-range-needs-the-operator
+    claim: start_server refuses --proxy-allow-origin with a range outside loopback; only whoever starts surl-mcp can allow it, with --allow-non-loopback.
+    program: masque-proxy.cs
+    args: [range]
+    timeout: 120
+    expect:
+      exit: 1
+      stdout: "refused: the proxy origin 192.0.2.0/24 is not loopback; only whoever starts surl-mcp can allow it, with --allow-non-loopback\n"
+
   - id: outside-loopback
-    claim: A target outside loopback is refused with 403, curl exits 7, and the proxy keeps an event for the refused tunnel.
+    claim: A target outside loopback is refused with 403, curl exits 7, and the proxy keeps an event for the refused tunnel with the address asked for.
     program: masque-proxy.cs
     args: [outside-loopback]
     timeout: 120
     expect:
       exit: 0
-      stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 403\nconnect-udp tunnel refused, to our server: False, carried datagrams: False\n"
+      stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 403\nconnect-udp tunnel refused, target 192.0.2.1:443, carried datagrams: False\n"
 
   - id: login
     claim: With --proxy-user a fetch with no login or a wrong one in the template is refused with 407, curl exit 7, and one with the right login gets the file.

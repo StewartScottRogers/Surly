@@ -7,6 +7,7 @@ New-Item -ItemType Directory -Force -Path 'site' | Out-Null
 cmd /c 'openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"'
 cmd /c 'openssl ecparam -genkey -name prime256v1 -noout -out dpop.pem'
 cmd /c 'openssl ec -in dpop.pem -pubout -out public.pem'
-$server0 = Start-Process python3 -ArgumentList 'dpop-gate.py', '8081', '8080', 'server.pem', 'server.key' -PassThru -NoNewWindow
+$server0 = Start-Process surl -ArgumentList '--directory', 'site', '--cert', 'server.pem', '--key', 'server.key', '--user', ':t0ken-bound-to-a-key', 'https://127.0.0.1:8080/' -PassThru -NoNewWindow
+$server1 = Start-Process python3 -ArgumentList 'dpop-gate.py', '8081', '8080', 'server.pem', 'server.key' -PassThru -NoNewWindow
 Start-Sleep 1
-try { dotnet run program.cs -- fetch 8081 } finally { Stop-Process $server0 }
+try { dotnet run program.cs -- fetch 8081 } finally { Stop-Process $server0; Stop-Process $server1 }

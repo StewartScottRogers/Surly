@@ -16,7 +16,7 @@ protocols: [compression-dictionary]
 tier: advanced
 surface: mcp
 mcp-tools: [curl, transfer, start_server, get_exchanges]
-curl-options: [--compression-dictionary, --cacert, -s, -S, -o, -w]
+curl-options: [--compression-dictionary, --cacert, --http1.1, -s, -S, -o, -w]
 exit-codes: [0, 61]
 references: [rfc9842, rfc7932, rfc8878, curl-adr-1154, surl-readme, curl-readme]
 
@@ -185,3 +185,11 @@ cases:
     expect:
       exit: 0
       stdout: "transfer: statusCode 200, 252 bytes, whole True\nGET /app.v2.js?transfer Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\n"
+
+  - id: nothing-over-http
+    claim: From a server that offers app.v1.js as a dictionary over plain http, curl stores nothing, and a second request for the same file brings all 252 bytes.
+    program: fetch-with-dictionary.cs
+    args: [http, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "offered: match=\"/app.*.js\", id=\"app\"\nover http: 252 bytes, files in dicts-http: 0\n"

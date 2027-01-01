@@ -16,7 +16,7 @@ title: Receiving Responses Compressed with a Shared Dictionary in C#
 protocols: [compression-dictionary]
 tier: advanced
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
+api-types: [SurlServer, SurlServerOptions, SurlCompressionDictionary, CurlClient, CurlRequest, CurlResponse, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
 exit-codes: [0]
 references: [rfc9842, rfc7932, rfc8878, curl-adr-1154, curl-adr-1625, surl-readme]
 
@@ -93,3 +93,11 @@ cases:
     expect:
       exit: 0
       stdout: "app.v1.js: 200, 252 bytes, Use-As-Dictionary sent: False\napp.v2.js: 200, 252 bytes, Use-As-Dictionary sent: False\nfiles in the store folder: 0\n"
+
+  - id: nothing-over-http
+    claim: From a Surl.Api server that offers app.v1.js as a dictionary over plain http, Curl.Api stores nothing, and a second request for the same file brings all 252 bytes.
+    program: program.cs
+    args: [http]
+    expect:
+      exit: 0
+      stdout: "app.v1.js: 200, 252 bytes, Use-As-Dictionary sent: True\napp.v1.js: 200, 252 bytes, Use-As-Dictionary sent: True\nfiles in the store folder: 0\n"

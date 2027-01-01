@@ -91,7 +91,8 @@ static async Task<int> DownloadIntoPlaceAsync(McpClient curl, string url, string
     bool isRefused = answer.ExitCode != 0;
     if (isRefused)
     {
-        Console.WriteLine($"refused {reportName}: exitCode {answer.ExitCode}, failure {answer.FailureKind}");
+        string toolState = answer.IsError ? "tool error" : "no tool error";
+        Console.WriteLine($"refused {reportName}: exitCode {answer.ExitCode}, {toolState}, failure {answer.FailureKind}");
         Console.WriteLine(answer.StandardError.TrimEnd());
         Console.WriteLine($"on disk: {partFile} {StateOf(partFile)}, {reportName} {StateOf(reportName)}");
         return answer.ExitCode;
@@ -224,10 +225,11 @@ static async Task<CurlAnswer> RunCurlAsync(McpClient curl, List<string> commandL
         root.GetProperty("exitCode").GetInt32(),
         root.GetProperty("standardOutput").GetProperty("content").GetString()!,
         root.GetProperty("standardError").GetProperty("content").GetString()!,
-        failureKind);
+        failureKind,
+        result.IsError is true);
 }
 
 static string ReadAnswerText(CallToolResult result) =>
     result.Content.OfType<TextContentBlock>().Single().Text;
 
-record CurlAnswer(int ExitCode, string StandardOutput, string StandardError, string FailureKind);
+record CurlAnswer(int ExitCode, string StandardOutput, string StandardError, string FailureKind, bool IsError);

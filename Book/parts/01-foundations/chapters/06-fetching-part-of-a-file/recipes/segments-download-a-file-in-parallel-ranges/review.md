@@ -3,6 +3,16 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run.
+
+1. The Discussion contradicted itself: after "a script that tests for `200` needs no change" it said such a script "will think it failed" (left from the old behaviour). Removed.
+2. No case showed the ranges; added `four-ranges` (probe plus four ranges).
+3. "Joins fall in the middle of a line" is true of two of three joins. "Four requests" corrected to five. Added how to stop `surl`.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against `Book/REVIEW.md` items 1 to 14, `Book/AI.md`, `recipe.yml` (11 cases) and `verified.yml`; re-ran `verify.py segments-download-a-file-in-parallel-ranges` on 2026-12-11 with the newest `.rel` pins (surl 0.1.18, curl 8.23.0, Windows): verified, all 11 cases pass. No cases were changed or added.
 
 1. Fixed (item 14). Five of the six Discussion paragraphs ran 62 to 86 words with two ideas each. Each is now split in two at its idea boundary, with no words changed: the 300-byte fixture apart from the solution; RFC 9110's strong-validator rule apart from what `surl` serves; the size downloaded apart from the first segment's status; the 1-to-64 limit apart from how the count is split; the 404 cases apart from the `-r` and `--compressed` cases. The longest paragraph is now 60 words.

@@ -7,6 +7,7 @@
 //   no-login          fetch through a proxy that asks for a login, with none
 //   login             fetch through that proxy with the wrong password, then the right one
 //   no-certificate    a start with a masque listen URL and no certificate
+//   tcp               a request without Http3Only
 #:package Surly.Surl.Api@1.0.0
 #:package Surly.Curl.Api@1.0.2
 
@@ -32,6 +33,9 @@ switch (scenario)
     case "fetch":
         Console.WriteLine(await FetchThroughAsync(proxy));
         await PrintClosedTunnelAsync(proxy);
+        break;
+    case "tcp":
+        Console.WriteLine(await FetchThroughAsync(proxy, http3Only: false));
         break;
     case "no-login":
         Console.WriteLine(await FetchThroughAsync(proxy));
@@ -77,13 +81,15 @@ static async Task<SurlServer> StartMasqueProxyAsync(string[] extraArguments)
 }
 
 // The login, when there is one, stands before the proxy's address: "alice:s3cret@".
-async Task<string> FetchThroughAsync(SurlServer proxy, string login = "")
+async Task<string> FetchThroughAsync(SurlServer proxy, string login = "", bool http3Only = true)
 {
     string template = $"https://{login}127.0.0.1:{proxy.BoundUrl.Port}/.well-known/masque/udp/{{target_host}}/{{target_port}}/";
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, $"https://127.0.0.1:{web.BoundUrl.Port}/hello.txt")
     {
-        Http = new CurlHttpOptions { HttpVersion = Curl.Api.Options.Http.HttpVersion.Http3Only },
+        Http = http3Only
+            ? new CurlHttpOptions { HttpVersion = Curl.Api.Options.Http.HttpVersion.Http3Only }
+            : new CurlHttpOptions(),
         ExtensionOptions = [new("masque", template)],
         // Both servers have throwaway certificates.
         Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { VerifyPeer = false } },

@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 `--record rec` changes nothing about the transfer: the body still goes to standard output and the exit code is the transfer's. It also writes the exchange to the folder `rec`, which the first recording creates.
 
-The folder holds one file per request. Its name is the Secure Hash Algorithm (SHA-256) hash, in 64 lowercase hexadecimal digits, of the request's method and URL on one line ended by a line feed, followed by `.exchange`. That hash is the key: a replay looks for the file with the key of the request it is asked for (<<curl-adr-1135>>).
+The folder holds one file per request. Its name is the Secure Hash Algorithm (SHA-256) hash, in 64 lowercase hexadecimal digits, of the request's method and URL on one line ended by a line feed, followed by `.exchange`, for a request with no body or range like these. That hash is the key: a replay looks for the file with the key of the request it is asked for (<<curl-adr-1135>>).
 
 `--replay rec` with the same URL writes the recorded body to standard output and exits 0. In the cases `surl` stays up the whole time, so a replay of the Solution's URL alone does not show that nothing was contacted.
 
@@ -35,6 +35,8 @@ Request headers are not part of the key. A replay with another header given with
 
 The method is part of the key. `-I` asks with `HEAD`, a different request from the `GET` that was recorded, and finds nothing.
 
+So are a body and a range. A replay with another `-d` body, or another `-r` range, than the one recorded finds nothing either.
+
 A request with no recording fails with exit 7, the code for could not connect, and the message `No recorded exchange for` with the method, the URL and the folder. `-S` keeps that message on standard error when `-s` silences the rest.
 
 Given `--replay` and `--record` on the same folder, `curl` answers what is recorded and sends what is not to the server, recording it. That fills in a folder; afterwards `--replay` alone answers the new URL too.
@@ -47,9 +49,10 @@ A transfer that fails is not recorded. With `-f` a live 404 exits 22 and leaves 
 
 `surl` serves the folder `site` with `--directory site` and needs nothing else for this (<<surl-readme>>): `--record` and `--replay` are `curl`{apos}s alone (<<curl-adr-1135>>). The `file://` URLs in the cases read the folder and a recording; any file viewer does the same.
 
-A replay reports no timings, since there was no connection (<<curl-adr-1135>>). To see where a run spent its time, record it with `--har` instead (<<har-record-transfers-to-a-har-file>>); for the request as the server saw it, use `surl`{apos}s `--trace-ascii`, as in <<http-check-headers-reach-the-server>>.
+A replay makes no connection, so `-w` reports a connect time of zero, here with the body thrown away by `-o` (<<curl-adr-1135>>). To see where a run spent its time, record it with `--har` instead (<<har-record-transfers-to-a-har-file>>); for the request as the server saw it, use `surl`{apos}s `--trace-ascii`, as in <<http-check-headers-reach-the-server>>.
 
 `curl` with `--extended-help` lists `record-replay` among the features with no URL scheme, with its two options (<<curl-manual>> for the options that are upstream `curl`{apos}s).
+The Solution leaves `surl` running in the background. Stop it with `kill %1`.
 
 include::.generated/claims.adoc[]
 

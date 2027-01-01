@@ -4,6 +4,9 @@
 //   get             fetch a file with --csharp get.cs and --powershell get.ps1 (the default)
 //   post            a POST with a header and a body, written to post.cs and post.ps1
 //   login           a Basic login to a server with an account, written to login.ps1
+//   post-anonymous  the same POST to a server started with --allow-anonymous
+//   digest          a Digest login to a server with an account, written to digest.ps1
+//   missing-folder-silent  the missing folder again, with -s
 //   refused         the same fetch from a server stopped first, written to refused.cs
 //   missing-folder  --csharp into a folder that does not exist
 //   standard-output --csharp - (standard output)
@@ -25,7 +28,12 @@ await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", w
 await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // surl-mcp: a server on a free port, holding one file in memory; for the login, one that also has an account.
-string[] serverOptions = scenario == "login" ? ["--user", "ann:secret"] : [];
+string[] serverOptions = scenario switch
+{
+    "login" or "digest" => ["--user", "ann:secret"],
+    "post-anonymous" => ["--allow-anonymous"],
+    _ => [],
+};
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
@@ -49,6 +57,9 @@ string[] curlArguments = scenario switch
     "login" => ["-s", "-u", "ann:secret", "--powershell", "login.ps1", helloUrl],
     "refused" => ["-s", "--csharp", "refused.cs", helloUrl],
     "missing-folder" => ["--csharp", "nosuch/get.cs", helloUrl],
+    "missing-folder-silent" => ["-s", "--csharp", "nosuch/get.cs", helloUrl],
+    "post-anonymous" => ["-s", "-H", "X-Trace: run-42", "-d", "name=surly&size=16", helloUrl],
+    "digest" => ["-s", "--digest", "-u", "ann:secret", "--powershell", "digest.ps1", helloUrl],
     "standard-output" => ["--csharp", "-", helloUrl],
     "outside-root" => ["-s", "--csharp", "../get.cs", helloUrl],
     "extended-help" => ["--extended-help"],

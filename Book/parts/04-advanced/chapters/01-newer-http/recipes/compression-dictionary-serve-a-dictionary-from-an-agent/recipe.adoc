@@ -27,7 +27,7 @@ The `curl` tool's `--compression-dictionary` belongs to the other program and me
 
 A client that ignores the dictionary still gets its page and exit code `0`. So the agent should not infer from a good page that the dictionary was used.
 
-The server knows. `run_store_operation` with the store `compression_dictionaries` and the operation `read_uses` lists each answer that used one, with the coding: here `dcz`, which is Zstandard with a dictionary. The plain fetch is not in the list. This works for any client, not only `curl`.
+The server knows. `run_store_operation` with the store `compression_dictionaries` and the operation `read_uses` lists each answer that used one, with the coding: here `dcz`, which is Zstandard with a dictionary. The plain fetch is not in the list.
 
 `put_file` replaces the dictionary while the server runs. A client with the old copy then gets whole pages until it fetches the new one, which is what happens to visitors after a site changes its template.
 

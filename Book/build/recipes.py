@@ -160,15 +160,31 @@ def posix_values(ports, root=None):
     return {**ports, "null": "/dev/null", **({"dir": dir_url_path(root)} if root else {})}
 
 
+def listening_ports(command):
+    """The port placeholders a server command listens on: a stand-in's first, and each of surl's
+    URL arguments that names nothing after the port (a URL with a path points at another server)."""
+    if command.startswith("python3 "):
+        return set(re.findall(r"\{\{(port\d*)\}\}", command)[:1])
+    return set(re.findall(r"(?<![\"=])\b[a-z0-9+.-]+://[^ /\"]*:\{\{(port\d*)\}\}/?(?= |$)", command))
+
+
 def solution_servers(spec, values):
     """The server commands the solution needs: those sharing a port placeholder with the
-    solution's command, or every server when the solution names no port (a program, MCP)."""
+    solution's command, and those they in turn pass requests to; or every server when the
+    solution names no port (a program, MCP)."""
     sol = solution_case(spec)
     text = sol.get("run", "") + " " + " ".join(map(str, sol.get("args", [])))
-    used = {n for n in PORT_NAMES if "{{" + n + "}}" in text}
-    chosen = [s["command"] for s in (spec.get("servers") or {}).values()
-              if not used or any("{{" + n + "}}" in s["command"] for n in used)]
-    return [substitute(c, values) for c in chosen]
+    ports = lambda t: {n for n in PORT_NAMES if "{{" + n + "}}" in t}
+    used = ports(text)
+    commands = [s["command"] for s in (spec.get("servers") or {}).values()]
+    chosen = {c for c in commands if not used or ports(c) & used}
+    while True:
+        needed = {p for c in chosen for p in ports(c) - listening_ports(c)}
+        more = {c for c in commands if c not in chosen and listening_ports(c) & needed}
+        if not more:
+            break
+        chosen |= more
+    return [substitute(c, values) for c in commands if c in chosen]
 
 
 def setup_commands(spec, values):

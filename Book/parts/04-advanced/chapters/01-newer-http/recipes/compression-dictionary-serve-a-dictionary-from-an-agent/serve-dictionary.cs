@@ -6,6 +6,7 @@
 //   uses      the server's record of the answers that used the dictionary
 //   changed   replace the dictionary while the server runs
 //   refused   a value with a key surl does not know
+//   http      the same server over plain http, where curl takes no dictionary
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -57,6 +58,9 @@ switch (scenario)
         await RunCurlAsync([.. keepDictionaries, "-s", "-o", "template.html", templateUrl]);
         Console.WriteLine($"new copy: {await FetchPageAsync(keepDictionaries)}");
         break;
+    case "http":
+        Console.WriteLine($"with the option: {await FetchPageAsync(keepDictionaries)}");
+        break;
     default:
         throw new ArgumentException($"unknown case {scenario}");
 }
@@ -67,7 +71,7 @@ return 0;
 async Task<CallToolResult> StartServerAsync(string dictionaryOption) =>
     await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { "https://127.0.0.1:0" },
+        ["listen_urls"] = new[] { scenario == "http" ? "http://127.0.0.1:0" : "https://127.0.0.1:0" },
         ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--compression-dictionary", dictionaryOption },
         ["files"] = new Dictionary<string, string>
         {

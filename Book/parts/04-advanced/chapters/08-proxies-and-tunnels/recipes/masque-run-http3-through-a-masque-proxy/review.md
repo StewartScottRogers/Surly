@@ -25,3 +25,13 @@ Checked against `Book/REVIEW.md` items 1 to 14, reading `recipe.yml`, `recipe.ad
    - The case ids and claims are specific enough to port.
    - The recipe says when it is the wrong one (a TCP-only proxy, or no proxy needed) and links `https-tunnel-through-a-proxy` and `https-serve-http3`.
 8. **Platforms.** `verified.yml` covers Windows only, which the comment at the head of `recipe.yml` says. Linux and macOS runs are needed before `published`. That is the verifier's job, not a fault in the recipe.
+
+## Review of 2027-01-01
+
+Verdict: accept with fixes
+
+Reviewed on 2027-01-01 by a reviewer who did not write the recipe, against `Book/REVIEW.md` items 1 to 14 and the changes since 2026-12-27. `lint.py` and `verify.py --no-write` were run on Windows with the pins of Surl 1.0.0 and Curl 1.0.2, after the fixes: verified. The sections above describe earlier text.
+
+1. Item 4: removed "or because a redirect leads to `http://`", which had no case.
+2. Item 4: cited `curl-manual` for what `--http3` does without `--masque`; added it to `references`.
+3. AI.md: added `kill %1 %2`. See Also now lists every key the Discussion cites.

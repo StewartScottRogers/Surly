@@ -18,7 +18,7 @@ cat > dav-server.py <<'EOF'
 #   Every file reports the same last-modified time, so a listing reads the same on every run.
 # GET gives a file's bytes. Any other method is answered 405.
 # /locked/ answers PROPFIND 403; /garbled/ answers 207 with a body that is not XML;
-# /escape/ lists an entry whose href climbs out of the collection.
+# /escape/ lists a file, kept.txt, and an entry whose href climbs out of the collection.
 # Usage: python3 dav-server.py <port>
 import os
 import sys
@@ -70,7 +70,9 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(207, b"this is not a multistatus body\n", "application/xml")
             return
         if self.path == "/escape/":
-            responses = entry("/escape/", ROOT) + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+            responses = (entry("/escape/", ROOT)
+                       + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+                       + entry("/escape/kept.txt", os.path.join(ROOT, "notes.txt")))
         else:
             path = self.local()
             if not os.path.exists(path):
@@ -88,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.local()
+        if self.path == "/escape/kept.txt":
+            path = os.path.join(ROOT, "notes.txt")
         if not os.path.isfile(path):
             self.answer(404, b"no such file\n")
             return

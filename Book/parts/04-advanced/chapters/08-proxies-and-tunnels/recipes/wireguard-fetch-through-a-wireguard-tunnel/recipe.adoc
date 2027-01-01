@@ -29,7 +29,9 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-WireGuard is a tunnel of encrypted UDP datagrams between peers, each named by a public key (<<wireguard-paper>>). The usual way onto a WireGuard network is `wg-quick`, which reads a file like `wg0.conf` and makes a network interface from it, and that takes an administrator (<<wg-quick-man>>). `--wireguard` reads the same file and keeps the whole tunnel inside `curl`: its own handshake, its own UDP socket and its own small TCP and Internet Protocol (TCP/IP) stack, for this one transfer and no other program (<<curl-adr-1159>>).
+WireGuard is a tunnel of encrypted UDP datagrams between peers, each named by a public key (<<wireguard-paper>>). The usual way onto a WireGuard network is `wg-quick`, which reads a file like `wg0.conf` and makes a network interface from it, and that takes an administrator (<<wg-quick-man>>).
+
+`--wireguard` reads the same file and keeps the whole tunnel inside `curl`: its own handshake, its own UDP socket and its own small TCP and Internet Protocol (TCP/IP) stack, for this one transfer and no other program (<<curl-adr-1159>>).
 
 Nothing is installed and no interface appears. `--extended-help` lists the features this `curl` adds, one line each, and the line for `wireguard` says so: no system interface, no administrator rights, and no URL scheme of its own.
 
@@ -47,9 +49,11 @@ Names follow the same rule. `curl` never asks the system{apos}s resolver, whose 
 
 Curl{apos}s design has names asked of the Domain Name System (DNS) servers on the file{apos}s `DNS` line, through the tunnel (<<curl-adr-1161>>); this file has no `DNS` line and the peer here plays no DNS server, so this recipe does not prove that part and uses addresses.
 
-WireGuard says nothing to a stranger. A peer whose key is not the one in your file, or that does not know your key, drops the handshake without an answer (<<wireguard-paper>>). `curl` keeps waiting for an answer, so `--connect-timeout 3` is what ends the wait here, with exit `28`. A timeout through a tunnel that should work is the first sign that the keys do not match.
+WireGuard says nothing to a stranger. A peer whose key is not the one in your file, or that does not know your key, drops the handshake without an answer (<<wireguard-paper>>).
 
-When nothing listens on the `Endpoint` at all, Windows reports the closed UDP port at once and `curl` exits `7`, `through the WireGuard tunnel`. That case runs only on Windows: elsewhere the report may not come back, and `curl` then waits as it does for a stranger.
+`curl` keeps waiting for an answer, so `--connect-timeout 3` is what ends the wait here, with exit `28`. A timeout through a tunnel that should work is the first sign that the keys do not match.
+
+When nothing listens on the `Endpoint` at all, Windows reports the closed UDP port at once and `curl` exits `7`, `through the WireGuard tunnel`. That case runs only on Windows: elsewhere this recipe has not run it.
 
 An `https://` URL runs its Transport Layer Security (TLS) handshake over the tunnel's TCP connection, so the service is encrypted twice. The service behind this peer is a `surl` speaking plain Hypertext Transfer Protocol (HTTP), so the handshake fails with exit `35`.
 
@@ -62,6 +66,7 @@ A file that cannot be read is a bad command line, exit `2`, before anything is s
 If WireGuard is already up on the machine, as an interface `wg-quick` made, this is the wrong recipe: `curl` with no option reaches the team's addresses through the system's routes. A network reached through a proxy rather than a tunnel wants <<socks5-relay-through-a-socks-proxy>> or <<https-tunnel-through-a-proxy>>.
 
 Upstream curl has no `--wireguard`; it is one of the features the Curl port adds (<<curl-adr-1159>>).
+The script stops the peer it started. `surl` is left running in the background: stop it with `kill %1`.
 
 include::.generated/claims.adoc[]
 

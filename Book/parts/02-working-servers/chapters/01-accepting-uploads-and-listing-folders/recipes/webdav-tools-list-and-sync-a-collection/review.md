@@ -3,6 +3,17 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run. The stand-in cases need `python3` on PATH; here it was a copy of python.exe in a temporary environment.
+
+1. "Carries on with the rest" was unproven: `/escape/` held only the bad entry. The stand-in now lists `kept.txt` too, and the case checks it is copied.
+2. Added case `server-time-is-kept`.
+3. Removed claims with no case: login/proxy/TLS, temporary-file rename, nothing uploaded, Windows names, first failure ends the run, nothing sent or contacted.
+4. Added how to stop the stand-in.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against `Book/REVIEW.md` (items 1 to 14), `recipe.yml` (17 cases), `recipe.adoc`, `verified.yml` (verified 2026-12-11, surl 0.1.18, curl 8.23.0, Windows, all 17 cases pass), Curl's ADR-1164 at v0.4.0-preview.17, and `lint.py` with `.rel/p33`. verify.py was not re-run: no case was changed or added.
 
 1. **Item 14, fixed.** The `--webdav-sync mirror` paragraph ran to 64 words and held two ideas: what the sync does, and what it writes. Split it after "after the files"; the second paragraph now starts "The sync writes one line per file".

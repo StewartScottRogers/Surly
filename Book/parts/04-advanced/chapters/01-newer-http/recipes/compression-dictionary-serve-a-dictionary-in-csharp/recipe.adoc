@@ -25,13 +25,13 @@ The client's side, sent with a `CurlClient`, is a different option with the same
 
 `Curl.Api` hands back the decoded page, so its length shows no saving. The size on the wire is the `Content-Length` header of the `CurlResponse`. The 424-byte page arrives in under 200 bytes. The program checks a limit and not a number, because the number moves with the compressor's version.
 
-A client that uses no dictionary gets the page whole, with status `200` as always. That is how a broken client looks as well, so a test has to check the size or the coding and not only the page.
+A client that uses no dictionary gets the page whole. That is how a broken client looks as well, so a test has to check the size or the coding and not only the page.
 
 The server can also say. `RunStoreOperationAsync` with the `StoreName` `compression_dictionaries` and the operation `read_uses` returns a `SurlStoreResult` that lists each page sent compressed, with the dictionary, the coding, and the sizes before and after. Use it to test a client whose traffic you cannot see.
 
 In the `codings` case the request names the dictionary by hand: the SHA-256 (Secure Hash Algorithm, 256-bit) hash of its bytes, in base64 between colons. The server then answers in the coding the request accepts, `dcb` for Brotli or `dcz` for Zstandard. `Curl.Api` was not asked to use a dictionary there, so it does not decode the body.
 
-`server.Files.PutAsync` replaces the dictionary while the server runs. The old hash then names nothing, so a client with the old copy gets the whole page until it fetches the new one. Test this, since every new release of a site does it.
+`server.Files.PutAsync` replaces the dictionary while the server runs. The old hash then names nothing, so a client with the old copy gets the whole page until it fetches the new one. Test this, since a new release of a site does it.
 
 RFC 9842 allows dictionaries only over `https` (<<rfc9842>>), and `Curl.Api` keeps to that on loopback too: from an `http` address it gets every page whole, with no error. So the server has a certificate for Transport Layer Security (TLS), which the `openssl` line makes. `CertificateAuthorityFile` in `CurlTlsPeerOptions`, the `Origin` of the client's `CurlTlsOptions`, has the client trust it.
 

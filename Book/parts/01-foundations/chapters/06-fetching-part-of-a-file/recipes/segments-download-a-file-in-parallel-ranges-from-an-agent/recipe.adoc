@@ -41,7 +41,7 @@ The program sorts them by first byte; how many connections carried them depends 
 
 A count above 64 is refused: `curl` exits `2` with `--segments expects a whole number from 1 to 64`, `-w` prints `000` and no bytes.
 
-`curl-mcp` reports a nonzero exit, here `2` and below `22`, as a tool error with a `failure` of kind `CurlExit` and `curl`{apos}s message in `standardError`, so the agent can tell a refused count from a failed download.
+`curl-mcp` reports a nonzero exit, here `2` and, below, `22`, as a tool error with a `failure` of kind `CurlExit` and `curl`{apos}s message in `standardError`, so the agent can tell a refused count from a failed download.
 
 A file the server does not have is a `404`. With `-f` that makes `curl` exit `22`, again a tool error of kind `CurlExit`, while `-w` still prints `404`. Without `-f` `curl` exits `0` for a `404`, as <<segments-download-a-file-in-parallel-ranges>> shows, and the digest check is what would catch it.
 

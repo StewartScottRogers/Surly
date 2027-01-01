@@ -15,7 +15,7 @@ Start the API, then send the order with `--content-digest`, which adds the diges
 
 include::.generated/solution.adoc[]
 
-Stop both servers with `kill %1 %2`.
+Stop `digest-server.py` with `kill %1`.
 
 ==== Discussion
 
@@ -35,7 +35,7 @@ A second `surl`, with `--directory store` to keep files under `store`, `--allow-
 
 `--content-digest` does three things. Every request asks for the server's digests with `Want-Content-Digest` and `Want-Repr-Digest`, preferring SHA-256 (Secure Hash Algorithm, 256-bit) to SHA-512.
 
-A body given with `--data-binary`, or any of the `-d` options, gets its SHA-256 in both `Content-Digest` and `Repr-Digest`. `-v` shows them among the request lines that start with `>`.
+A body given with `--data-binary` or `-d` gets its SHA-256 in both `Content-Digest` and `Repr-Digest`. `-v` shows them among the request lines that start with `>`.
 
 And the answer's body is hashed as it arrives and compared with the answer's `Content-Digest` and `Repr-Digest`, SHA-256 or SHA-512 (<<curl-adr-1094>>).
 

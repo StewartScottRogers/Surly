@@ -26,9 +26,17 @@ Stop `surl` with `kill %1`.
 
 ==== Discussion
 
-`--directory site` serves the files, and each `--user name:password` adds an account. `--fault "refuse-login;account=app"` makes `surl` refuse every login of `app`, with its right password too, and answer `401 Unauthorized` as it would for a wrong one (<<rfc9110>>). Quote it: the `;` is the shell's. A fault is a way to make `surl` misbehave on purpose for a test, and it is for tests only (<<surl-readme>>). The rule touches nothing else: the account `other` logs in and gets the file.
+`--directory site` serves the files, and each `--user name:password` adds an account.
 
-The client here is `curl`. `--digest` with `-u app:s3cret` logs in with Digest access authentication (<<rfc7616>>). `-f` turns a status of 400 or above into an error, exit 22, and `-S` with `-s` prints that error and nothing else on stderr: `curl: (22) The requested URL returned error: 401`. `--retry 3` retries up to three times, but only errors it counts as transient, and a `401` is not one, so `curl` stops at once. `-w "%{http_code} %{num_retries}\n"` prints the status and the number of retries, `401 0`, and `-o` to the null device drops the body. `--retry-delay 1` waits one second between tries rather than doubling each time, which only keeps the hammering case short.
+`--fault "refuse-login;account=app"` makes `surl` refuse every login of `app`, with its right password too, and answer `401 Unauthorized` as it would for a wrong one (<<rfc9110>>). Quote it: the `;` is the shell's. A fault is a way to make `surl` misbehave on purpose for a test, and it is for tests only (<<surl-readme>>).
+
+The rule touches nothing else: the account `other` logs in and gets the file.
+
+The client here is `curl`. `--digest` with `-u app:s3cret` logs in with Digest access authentication (<<rfc7616>>). `-f` turns a status of 400 or above into an error, exit 22, and `-S` with `-s` prints that error and nothing else on stderr: `curl: (22) The requested URL returned error: 401`.
+
+`--retry 3` retries up to three times, but only errors it counts as transient, and a `401` is not one, so `curl` stops at once.
+
+`-w "%{http_code} %{num_retries}\n"` prints the status and the number of retries, `401 0`, and `-o` to the null device drops the body. `--retry-delay 1` waits one second between tries rather than doubling each time, which only keeps the hammering case short.
 
 What proves the client stopped is what the server saw, not what the client says. `-v` and `--log-file surl.log` keep a verbose log, which has one line per judged login, `Login refused: Digest app`, naming the account and never the password. `grep -c` counts them: one.
 
@@ -36,9 +44,9 @@ Without `-f`, a `401` is a finished transfer, not an error: `curl` makes no retr
 
 `--retry-all-errors` is the hammering client. It makes `curl` retry every error, the `401` that `-f` produced included, so it tries three more times, each refused, and exits 22 with `401 3`. On the second server, with a log of its own, `grep -c` counts seven refused logins for one request.
 
-That is more than one for each try. A Digest login answers a challenge from the server, and `curl` keeps the last one: a retry first answers the old challenge, is refused, and then answers the new one that came with the `401`. So the first try is one login and each retry is two, and an account that locks after five wrong passwords is locked by the second retry.
+That is more than one for each try. A Digest login answers a challenge from the server, and `curl` keeps the first one it was sent: all seven logins answer it, counted up to `nc=00000007` (<<rfc7616>>).
 
- A client that must not do this never retries a `401` with the same credentials; it asks for new ones or gives up.
+The first try is one login and each retry is two, so an account that locks after five wrong passwords is locked by the second retry. A client that must not do this never retries a `401` with the same credentials; it asks for new ones or gives up.
 
 include::.generated/claims.adoc[]
 

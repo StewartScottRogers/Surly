@@ -331,6 +331,7 @@ EOF
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 surl --directory site dns://127.0.0.1:8080/ http://127.0.0.1:8081/ &
 python3 odoh.py target 8082 127.0.0.1:8080 &
+python3 odoh.py target 8083 127.0.0.1:8080 --tls server.pem server.key &
 python3 odoh.py proxy 8084 --https 127.0.0.1:8083 --cacert server.pem &
 sleep 1
 curl -sS --max-time 10 --odoh-proxy http://127.0.0.1:8084/proxy --odoh-target http://127.0.0.1:8082/dns-query http://api.example.test:8081/status.txt

@@ -3,6 +3,15 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run. The stand-in cases need `python3` on PATH; here it was a copy of python.exe in a temporary environment.
+
+1. Same `/escape/` change: the case now shows `kept.txt` downloaded beside the refusal.
+2. Removed "or uploads" and "as it checks `-o`" (no case).
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against Book/REVIEW.md (items 1 to 14), Book/AI.md, recipe.yml (13 cases), recipe.adoc, webdav.cs and verified.yml (verified 2026-12-11, all 13 cases pass, Windows only; curl-mcp 0.4.0.0, surl-mcp 0.1.18). verify.py was not re-run: no case or program changed, only prose. lint.py was run after the fixes.
 
 1. Item 5, fixed. The Discussion said each downloaded file "gets the server's last-modified time as its own". No case proves that: `second-sync-is-current` would also pass if the copy kept the download time, since that is newer too. Replaced with "The next sync judges each file by its length and its last-modified time", which `changed-file-is-replaced` (length) and `older-file-is-replaced` (time) prove.

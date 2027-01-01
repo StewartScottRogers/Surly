@@ -19,7 +19,9 @@ include::.generated/solution.adoc[]
 
 `--segments 4` splits one HTTP GET into four range requests (<<rfc9110>>), each with its own `Range: bytes=first-last` header, and writes the four bodies out in order, so `copy.txt` is the file `surl` serves, byte for byte.
 
-`records.txt` here is 300 bytes, thirty lines of ten, so each segment is 75 bytes and the joins fall in the middle of a line, which is where a mistake would show.
+`records.txt` here is 300 bytes, thirty lines of ten, so each segment is 75 bytes and two of the three joins fall in the middle of a line, which is where a mistake would show.
+
+Before it splits, `curl` asks for byte `0-0` to learn the length. `-v` shows that request and the four ranges, five in all.
 
 `surl` needs no option for this. It serves ranges of any file it serves from `--directory`, the same ranges <<http-download-a-byte-range>> asks for one at a time, and each answer carries a strong entity tag, a quoted `ETag` with no `W/` in front.
 
@@ -27,7 +29,7 @@ Ranges may be joined only when a strong validator says they are of the same vers
 
 `curl` reports the download as the one file it is. With the body sent to nowhere by `-o` and `curl` kept quiet by `-s`, `-w` prints the status `200` and no `Content-Range`, though the server answered each range with `206`. A script that tests for `200` needs no change.
 
-The size downloaded, `%{size_download}`, is the whole 300 bytes. A script that checks for `200` after a segmented download will think it failed; check the size, or the file, instead.
+The size downloaded, `%{size_download}`, is the whole 300 bytes.
 
 The count need not divide the length: `--segments 64` on 300 bytes gives the same file. `--segments 1` is an ordinary download, one request answered `200`.
 
@@ -37,7 +39,8 @@ There are no more than 64 segments; a count of 0 or above 64 is refused with exi
 
 A file `surl` does not have is a `404` with or without `--segments`; `curl` exits `0` for it, and `22` with `-f`, as for any download.
 
-This recipe is the wrong choice when the server is the slow part rather than the connection: four requests to a busy server are three more than it needed. To fetch one part of a file, use <<http-download-a-byte-range>>; to finish a download that broke off, <<http-resume-an-interrupted-download>>.
+This recipe is the wrong choice when the server is the slow part rather than the connection: five requests to a busy server are four more than it needed. To fetch one part of a file, use <<http-download-a-byte-range>>; to finish a download that broke off, <<http-resume-an-interrupted-download>>.
+The Solution leaves `surl` running in the background. Stop it with `kill %1`.
 
 include::.generated/claims.adoc[]
 

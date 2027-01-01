@@ -72,3 +72,17 @@ cases:
     expect:
       exit: 0
       stdout: "7\n"
+
+  - id: hammering-again-traced
+    claim: The same hammering command with -v and --stderr writes what it sent to a file and ends the same way, exit 22.
+    run: curl -s -v --stderr sent.txt -f --retry 3 --retry-delay 1 --retry-all-errors --digest -u app:s3cret -o {{null}} http://127.0.0.1:{{port2}}/hello.txt
+    timeout: 30
+    expect:
+      exit: 22
+
+  - id: every-login-answers-the-first-challenge
+    claim: The seventh login carries nc=00000007, the count of uses of one challenge, so all seven answer the challenge curl was sent first.
+    run: 'grep -c "nc=00000007" sent.txt'
+    expect:
+      exit: 0
+      stdout: "1\n"

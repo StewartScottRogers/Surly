@@ -149,6 +149,7 @@ class Handler(BaseHTTPRequestHandler):
 
 ThreadingHTTPServer(("127.0.0.1", int(port)), Handler).serve_forever()
 EOF
+surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:8081/ &
 python3 api-server.py 8080 8081 &
 sleep 1
 sh walk.sh http://127.0.0.1:8080/items -u ann:secret

@@ -23,7 +23,9 @@ Both programs have an option named `--compression-dictionary`, and each does one
 
 In `surl`{apos}s value, `/template.html` is a path on the server, inside the `--directory site` folder, not a path on disk. `match=/pages/*` says which paths the dictionary is for, and `id=diner` is a name the client sends back. Quote the value, since a shell treats the semicolons as the ends of commands.
 
-The offer is one response field. `-D -` prints it: a `GET` of `/template.html` returns the file as it is, with `use-as-dictionary: match="/pages/*", id="diner"`; HTTP/2 writes field names in lower case. `curl` stores the file. When it next asks for a path that matches, it sends the file's hash in `Available-Dictionary` and the id in `Dictionary-ID`; `-v` shows both.
+The offer is one response field. `-D -` prints it: a `GET` of `/template.html` returns the file as it is, with `use-as-dictionary: match="/pages/*", id="diner"`; HTTP/2, version 2 of the Hypertext Transfer Protocol (HTTP), writes field names in lower case.
+
+`curl` stores the file. When it next asks for a path that matches, it sends the file's hash in `Available-Dictionary` and the id in `Dictionary-ID`; `-v` shows both.
 
 `surl` compresses the page only for a client that names the dictionary by the hash of its present contents. Any other client gets the page whole, 637 bytes. The `Vary: Accept-Encoding, Available-Dictionary` on it tells a cache in between to keep the answers apart.
 
@@ -35,7 +37,7 @@ In those two cases `curl` leaves the body compressed, because it was not asked t
 
 A client's mistake is not an error here. One that names an unknown dictionary, sends something that is no hash, or asks for a path outside `match`, gets `200` and the whole body. So a mistake shows up as a saving that never came, and a test has to check the size.
 
-RFC 9842 allows dictionaries only over `https` (<<rfc9842>>), and `curl` keeps to that on loopback too: from an `http` address it gets every page whole, and says nothing. So `surl` has a certificate for Transport Layer Security (TLS), which the `openssl` line makes and `--cert` and `--key` name, and `--cacert server.pem` has `curl` trust it.
+RFC 9842 allows dictionaries only over `https` (<<rfc9842>>), and `curl` keeps to that on loopback too: from an `http` address it gets every page whole, with exit code `0`. So `surl` has a certificate for Transport Layer Security (TLS), which the `openssl` line makes and `--cert` and `--key` name, and `--cacert server.pem` has `curl` trust it.
 
 Two mistakes to plan for. The file need not exist when `surl` starts, so a misspelled path is not refused; fetch it once and look for `404`. And when the dictionary changes, clients with the old copy get whole pages until they fetch the new one. `surl` needs no restart for that.
 

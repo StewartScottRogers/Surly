@@ -1,6 +1,15 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: masque-serve-a-masque-proxy-in-csharp
 
+Verdict: accept with fixes
+
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run.
+
+1. Added case `tcp-is-not-carried` (program scenario `tcp`).
+2. Item 14: split the limit paragraph.
+
+## Earlier review
+
 Verdict: accept, with the findings below fixed by the reviewer
 
 An independent review, by an agent that did not write the recipe, 2026-12-24. Checked with surl 0.4.0-preview.32 and curl 0.4.0-preview.31 on Windows. Linux and macOS were not run.

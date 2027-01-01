@@ -19,13 +19,13 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: The extension option segments with the value 4 downloads the 40000-byte file as four ranges, the response is 200 and its body is 40000 bytes identical to the original byte for byte.
+    claim: The extension option segments with the value 4 downloads the 40000-byte file as four ranges after a one-byte probe, the response is 200 and its body is 40000 bytes identical to the original byte for byte.
     program: program.cs
     args: [four]
     timeout: 300
     expect:
       exit: 0
-      stdout: "200\n40000 bytes\nidentical to the original: True\nstopped: Ok\n"
+      stdout: "200\n40000 bytes\nidentical to the original: True\nasked for: bytes=0-0, bytes=0-9999, bytes=10000-19999, bytes=20000-29999, bytes=30000-39999\nstopped: Ok\n"
 
   - id: one-segment
     claim: A count of 1 is an ordinary download, answered 200 with the whole file, identical to the original.
@@ -46,7 +46,7 @@ cases:
       stdout: "206\nContent-Range: bytes 0-99/40000\n100 bytes\nidentical to the original: False\nstopped: Ok\n"
 
   - id: missing-file
-    claim: A file surl does not have is answered 404 with segments as without, as an ordinary CurlResponse and not an exception.
+    claim: A file surl does not have is answered 404 with segments, as an ordinary CurlResponse and not an exception.
     program: program.cs
     args: [missing]
     timeout: 300
@@ -61,7 +61,7 @@ cases:
     timeout: 300
     expect:
       exit: 0
-      stdout: "FailedInit: --segments expects a whole number from 1 to 64\nstopped: Ok\n"
+      stdout: "FailedInit: --segments expects a whole number from 1 to 64\nconnections the server saw: 0\nstopped: Ok\n"
 
   - id: too-many-segments
     claim: A count of 65 is refused the same way.
@@ -70,4 +70,4 @@ cases:
     timeout: 300
     expect:
       exit: 0
-      stdout: "FailedInit: --segments expects a whole number from 1 to 64\nstopped: Ok\n"
+      stdout: "FailedInit: --segments expects a whole number from 1 to 64\nconnections the server saw: 0\nstopped: Ok\n"

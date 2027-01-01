@@ -77,7 +77,7 @@ async Task<int> DownloadTheChangedFileToStandardOutputAsync()
 {
     await ChangeTheServedReleaseAsync();
 
-    JsonElement answer = await RunCurlAsync(["-fsS", "--checksum", PublishedChecksum, serverUrl + ReleaseName]);
+    var (answer, _) = await RunCurlAsync(["-fsS", "--checksum", PublishedChecksum, serverUrl + ReleaseName]);
     int exitCode = answer.GetProperty("exitCode").GetInt32();
     string printedBytes = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
     Console.WriteLine($"exitCode {exitCode}, standardOutput held: {printedBytes.TrimEnd()}");
@@ -96,7 +96,7 @@ async Task<int> DownloadAFileTheServerDoesNotHaveAsync()
 async Task<int> DownloadIntoPlaceAsync(string releaseName, string checksum)
 {
     string partFile = releaseName + ".part";
-    JsonElement answer = await RunCurlAsync(
+    var (answer, isToolError) = await RunCurlAsync(
         ["-fsS", "--remove-on-error", "--checksum", checksum, "-o", partFile, serverUrl + releaseName]);
     int exitCode = answer.GetProperty("exitCode").GetInt32();
 
@@ -105,7 +105,8 @@ async Task<int> DownloadIntoPlaceAsync(string releaseName, string checksum)
     {
         string failureKind = answer.GetProperty("failure").GetProperty("kind").GetString()!;
         string curlError = answer.GetProperty("standardError").GetProperty("content").GetString()!;
-        Console.WriteLine($"refused {releaseName}: exitCode {exitCode}, failure {failureKind}");
+        string toolState = isToolError ? "tool error" : "no tool error";
+        Console.WriteLine($"refused {releaseName}: exitCode {exitCode}, {toolState}, failure {failureKind}");
         Console.WriteLine(curlError.TrimEnd());
         return exitCode;
     }
@@ -117,11 +118,11 @@ async Task<int> DownloadIntoPlaceAsync(string releaseName, string checksum)
 }
 
 // The curl tool answers in text, as JSON; a nonzero exit is a tool error but the answer is the same shape.
-async Task<JsonElement> RunCurlAsync(string[] curlArguments)
+async Task<(JsonElement Answer, bool IsToolError)> RunCurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
-    return JsonDocument.Parse(answerText).RootElement;
+    return (JsonDocument.Parse(answerText).RootElement, result.IsError == true);
 }
 
 static string StateOf(string file) => File.Exists(file) ? "written" : "missing";

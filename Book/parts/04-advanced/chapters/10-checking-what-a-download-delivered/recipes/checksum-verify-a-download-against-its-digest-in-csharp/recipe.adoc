@@ -31,9 +31,9 @@ A `CurlClient` sends the request with `SendAsync` and, when it succeeds, returns
 
 `curl` writes the bytes as they arrive and compares the digest when the transfer ends (<<curl-adr-1096>>). The installer therefore saves to `tool-2.4.1.bin.part` and renames it over `tool-2.4.1.bin` only after the request succeeded.
 
-A refused download then leaves the good copy kept earlier as it was, and no part file behind. The case does not show whether the body is readable before the exception, so the installer never uses it before the request has ended well.
+A refused download then leaves the good copy kept earlier as it was, and no part file behind. Do not use the body before the request has ended well.
 
-A digest given without its algorithm is refused before any transfer: the exception has code 2, `FailedInit`, and the message lists the algorithms.
+A digest given without its algorithm is refused: the exception has code 2, `FailedInit`, and the message lists the algorithms.
 
 A `404 Not Found` page is not the file, so the option does not hash it. `SendAsync` throws a `CurlException` with code 22, `HttpReturnedError`, whose message names the status, so a missing file and a changed one can be told apart. Without the option a 404 is an ordinary `CurlResponse`.
 

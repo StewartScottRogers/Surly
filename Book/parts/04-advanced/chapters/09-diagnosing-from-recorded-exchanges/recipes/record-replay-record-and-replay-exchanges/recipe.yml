@@ -13,7 +13,7 @@ title: Recording Exchanges and Replaying Them Offline
 protocols: [record-replay]
 tier: advanced
 surl-options: [--directory]
-curl-options: [--record, --replay, --connect-to, -s, -S, -i, -I, -f, -H, -A, --extended-help]
+curl-options: [--record, --replay, --connect-to, -s, -S, -i, -I, -f, -H, -A, -d, -r, -o, -w, --extended-help]
 exit-codes: [0, 6, 7, 22, 37]
 references: [curl-adr-1135, rfc6761, rfc9110, surl-readme, curl-manual]
 
@@ -106,6 +106,28 @@ cases:
     expect:
       exit: 7
       stderr-contains: "No recorded exchange for HEAD http://surl.test/hello.txt in offline"
+
+  - id: body-in-key
+    claim: A -d body is part of the key; a recording made with -d a=1 is found by the same body, and a replay with -d a=2 exits 7.
+    run: curl -s -o {{null}} --record bodies -d a=1 http://127.0.0.1:{{port}}/hello.txt && curl -s -o {{null}} --replay bodies -d a=1 http://127.0.0.1:{{port}}/hello.txt && curl -sS --replay bodies -d a=2 http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 7
+      stderr-contains: "No recorded exchange for POST"
+
+  - id: range-in-key
+    claim: The -r range is part of the key; after recording bytes 0-4, a replay of bytes 0-1 exits 7.
+    run: curl -s -o {{null}} --record ranges -r 0-4 http://127.0.0.1:{{port}}/hello.txt && curl -s --replay ranges -r 0-4 http://127.0.0.1:{{port}}/hello.txt && curl -sS --replay ranges -r 0-1 http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 7
+      stdout: "hello"
+      stderr-contains: "No recorded exchange for GET"
+
+  - id: replay-has-no-connect-time
+    claim: A replay connects to nothing, so -w reports a connect time of zero.
+    run: curl -s -o {{null}} --replay offline -w "%{time_connect}\n" http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout: "0.000000\n"
 
   - id: fill-in
     claim: With --replay and --record on the same folder, a URL with no recording goes to the server and is recorded, exit 0.

@@ -13,13 +13,13 @@ key: compression-dictionary-receive-a-dictionary-compressed-response
 title: Receiving Responses Compressed with a Shared Dictionary
 protocols: [compression-dictionary]
 tier: advanced
-surl-options: [--directory, --cert, --key]
+surl-options: [--directory, --cert, --key, --compression-dictionary]
 curl-options: [--compression-dictionary, --cacert, --compressed, -H, -s, -S, -o, -w, -D, --extended-help]
 exit-codes: [0, 61]
 references: [rfc9842, rfc7932, rfc8878, rfc9110, curl-adr-1154, surl-readme, curl-manual]
 
 fixtures:
-  site/app.v1.js: |
+  site/app.v1.js: &versionone |
     // app.js, version 1
     export function greet(name) {
       return "Hello, " + name + ". The server is not pleased to see you.";
@@ -37,6 +37,7 @@ fixtures:
       return "Goodbye, " + name + ". Close the door on your way out.";
     }
     export const version = 2;
+  plain/app.v1.js: *versionone
   dict-server.py: |
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
     # A site that offers a shared dictionary and answers with responses compressed against it
@@ -128,6 +129,9 @@ servers:
     ready: port
   site:
     command: python3 dict-server.py {{port2}}
+    ready: port
+  plain:
+    command: surl --directory plain --compression-dictionary "/app.v1.js;match=/app.*.js;id=app" http://127.0.0.1:{{port3}}/
     ready: port
 
 cases:
@@ -251,6 +255,20 @@ cases:
     expect:
       exit: 1
       stdout: "0\n"
+
+  - id: offered-over-http
+    claim: Over plain http a surl that offers app.v1.js as a dictionary is fetched twice, and the second request, though its URL matches, brings all 252 bytes.
+    run: curl --compression-dictionary http-dicts -s -o {{null}} -o {{null}} -w "%{size_download} bytes, %header{use-as-dictionary}\n" http://127.0.0.1:{{port3}}/app.v1.js http://127.0.0.1:{{port3}}/app.v1.js
+    expect:
+      exit: 0
+      stdout: "252 bytes, match=\"/app.*.js\", id=\"app\"\n252 bytes, match=\"/app.*.js\", id=\"app\"\n"
+
+  - id: nothing-stored-over-http
+    claim: Nothing was stored over http; curl did not so much as make the folder.
+    run: cat http-dicts
+    expect:
+      exit: 1
+      stderr-contains: "http-dicts: No such file or directory"
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists compression-dictionary as a feature with no URL scheme and one option.

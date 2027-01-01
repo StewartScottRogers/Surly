@@ -28,7 +28,7 @@ On Windows, `hrdrClaudeNative.cmd` in the repository root installs git, Node.js,
    |---|---|
    | git, GitHub CLI (`gh`) | everything; `gh auth login` once |
    | .NET 10 SDK or later | the C# and agent recipes, and installing the pinned programs |
-   | Python 3.12 or later, then `pip install pyyaml pygments segno` | every script in `Book/build/` and `Factory/` |
+   | Python 3.12 or later, then `pip install pyyaml pygments segno`. On Windows `python3` may be the Microsoft Store stub: run scripts with `python`, and put a `python3.exe` on `PATH` to verify recipes with a Python stand-in | every script in `Book/build/` and `Factory/` |
    | Node.js, then `npm install -g asciidoctor` | `build.py` |
    | OpenSSL 3.5 or later, `ssh-keygen` | recipes that make certificates and keys |
    | Docker | only `DockerServerTests/` and a few checks |

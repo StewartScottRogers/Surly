@@ -290,6 +290,7 @@ def main():
 main()
 EOF
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+surl --directory site ws://127.0.0.1:8080/ &
 python3 ws-h2-front.py 8082 8080 &
 sleep 1
 curl --ws-extended-connect h2 ws://127.0.0.1:8082/hello.txt

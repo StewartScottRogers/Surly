@@ -17,15 +17,39 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`--directory site` makes `site` the data directory, and the directory `surl` serves over LDAP is the LDAP Data Interchange Format (LDIF) file `site/.surl/ldap/directory.ldif` in it, read once at start (<<surl-readme>>). Its entries sit in two branches under `dc=example,dc=com`, `ou=people` and `ou=groups`, each entry named by its distinguished name (DN). `--allow-anonymous` lets a search run with any login or none, and checks neither; it is a loosening option, for a directory that holds nothing private, and `surl` warns on every start while it is on (<<surl-readme>>).
+`--directory site` makes `site` the data directory, and the directory `surl` serves over LDAP is the LDAP Data Interchange Format (LDIF) file `site/.surl/ldap/directory.ldif` in it, read once at start (<<surl-readme>>).
 
-`curl` binds, which is LDAP{apos}s word for logging in, before it searches. `-u guest:guest` is a made-up login that works on every platform. With no `-u`, `curl` on Windows tries to log in as the Windows user, and on Linux and macOS `curl` itself refuses an empty login, `-u :`, with exit `3`. Without `--allow-anonymous`, the `strict` server in this recipe refuses a client with no login `inappropriateAuthentication`, and `curl` exits `38`, the code for a bind that failed. `-s` hides the progress meter and `-S` still shows the error: on Windows it names `Inappropriate Authentication`, and on Linux and macOS, where `curl` uses the OpenLDAP library, it reads only `LDAP: cannot bind`.
+Its entries sit in two branches under `dc=example,dc=com`, `ou=people` and `ou=groups`, each entry named by its distinguished name (DN).
 
-The URL is the search (<<rfc4516>>): `ldap://127.0.0.1:8080/ou=people,dc=example,dc=com?mail?one?(sn=B*)` is four parts separated by `?`, the base DN, the attributes to return, the scope and the filter. The base is where the search starts. The scope says how far it goes from there: `base` looks at the base entry alone, `one` at the entries directly under it, and `sub` at the base and everything below it, however deep. From the top of the directory, the filter `(cn=staff)` finds the group two levels down with `sub` and nothing with `one`; that is an empty result, not a failure. The attributes are a comma-separated list, and an empty list, `??`, asks for every attribute.
+`--allow-anonymous` lets a search run with any name and password, or an anonymous bind, and checks neither; it is a loosening option, for a directory that holds nothing private, and `surl` warns on every start while it is on (<<surl-readme>>).
 
-The filter is the test an entry must pass. `(sn=B*)` matches a surname that starts with `B`, `*` standing for any run of characters. `(&(objectClass=person)(mail=*example.com))` joins two tests with and, `(!(cn=bob))` negates one, and `(objectClass=*)` matches every entry that has an object class, which is all of them. `curl` prints each entry as a `DN:` line followed by the attributes asked for, one per line and indented. The exact layout belongs to the LDAP library under `curl`: the claims below match what `WinLDAP`, the library `curl` uses on Windows, prints, and `curl` on Linux and macOS, which uses OpenLDAP, prints one more blank line after each entry, so the patterns allow either.
+`curl` binds, which is LDAP{apos}s word for logging in, before it searches. `-u guest:guest` is a made-up login that works on every platform.
 
-An empty result and a missing base are different answers. A filter that matches nothing, or a scope that does not reach the entry, prints nothing and exits `0`, since an empty result is still a successful search. A base that is not in the directory is answered `noSuchObject` (<<rfc4511>>), and `curl` exits `39`, the code for a failed search, with the error on standard error; `2>&1` in the claim sends it to standard output so the case can read it. A script that tests only for empty output cannot tell the two apart; the exit code can.
+Do not leave `-u` out on Windows: `curl` then tries to log in as the Windows user, with a method `surl` has not been told to accept, and exits `38` even with `--allow-anonymous`. An empty login, `-u :`, works on Windows, but `curl` on Linux and macOS refuses it itself, with exit `3`.
+
+Without `--allow-anonymous`, the `strict` server in this recipe refuses an anonymous login `inappropriateAuthentication`, and `curl` exits `38`, the code for a bind that failed.
+
+`-s` hides the progress meter and `-S` still shows the error: on Windows it names `Inappropriate Authentication`, and on Linux and macOS, where `curl` uses the OpenLDAP library, it reads only `LDAP: cannot bind`.
+
+The URL is the search (<<rfc4516>>): `ldap://127.0.0.1:8080/ou=people,dc=example,dc=com?mail?one?(sn=B*)` is four parts separated by `?`, the base DN, the attributes to return, the scope and the filter.
+
+The base is where the search starts. The scope says how far it goes from there: `base` looks at the base entry alone, `one` at the entries directly under it, and `sub` at the base and everything below it, however deep.
+
+From the top of the directory, the filter `(cn=staff)` finds the group two levels down with `sub` and nothing with `one`; that is an empty result, not a failure.
+
+The attributes are a comma-separated list, and an empty list, `??`, asks for every attribute.
+
+The filter is the test an entry must pass. `(sn=B*)` matches a surname that starts with `B`, `*` standing for any run of characters.
+
+`(&(objectClass=person)(mail=*example.com))` joins two tests with and, `(!(cn=bob))` negates one, and `(objectClass=*)` matches every entry that has an object class, which is all of them.
+
+`curl` prints each entry as a `DN:` line followed by the attributes asked for, one per line and indented. The exact layout belongs to the LDAP library under `curl`: the claims below match what `WinLDAP`, the library `curl` uses on Windows, prints, and `curl` on Linux and macOS, which uses OpenLDAP, prints one more blank line after each entry, so the patterns allow either.
+
+An empty result and a missing base are different answers. A filter that matches nothing, or a scope that does not reach the entry, prints nothing and exits `0`, since an empty result is still a successful search.
+
+A base that is not in the directory is answered `noSuchObject` (<<rfc4511>>), and `curl` exits `39`, the code for a failed search, with the error on standard error; `2>&1` in the claim sends it to standard output so the case can read it. A script that tests only for empty output cannot tell the two apart; the exit code can.
+
+Stop `surl` with `kill %1`.
 
 include::.generated/claims.adoc[]
 

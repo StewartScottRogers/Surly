@@ -23,7 +23,8 @@ byte[] original = Enumerable
     .Range(0, 40_000)
     .Select(position => (byte)(position % 251))
     .ToArray();
-var serverOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
+// RecordExchanges keeps what the server was sent, to show what curl asked for.
+var serverOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 serverOptions.Files["big.bin"] = original;
 await using SurlServer server = await SurlServer.StartAsync(serverOptions);
 
@@ -65,10 +66,24 @@ try
     Console.WriteLine($"{downloaded.Length} bytes");
     bool isTheOriginal = SHA256.HashData(downloaded).AsSpan().SequenceEqual(SHA256.HashData(original));
     Console.WriteLine($"identical to the original: {isTheOriginal && downloaded.SequenceEqual(original)}");
+
+    // The record can trail the client by a moment; four segments are a one-byte probe and four ranges.
+    int expectedRanges = scenario == "four" ? 5 : 0;
+    var waited = System.Diagnostics.Stopwatch.StartNew();
+    while (RangeHeaders().Length < expectedRanges && waited.Elapsed.TotalSeconds < 10)
+    {
+        await Task.Delay(100);
+    }
+
+    if (scenario == "four")
+    {
+        Console.WriteLine($"asked for: {string.Join(", ", RangeHeaders())}");
+    }
 }
 catch (CurlException failure)
 {
     Console.WriteLine($"{failure.Code}: {failure.Message}");
+    Console.WriteLine($"connections the server saw: {server.Exchanges.Count()}");
 }
 finally
 {
@@ -77,3 +92,12 @@ finally
 }
 
 return 0;
+
+// The Range headers the server received, lowest first byte first.
+string[] RangeHeaders() => server.Exchanges
+    .SelectMany(exchange => System.Text.Encoding.ASCII.GetString(exchange.Received).Split("\r\n"))
+    .Where(line => line.StartsWith("Range: "))
+    .Select(line => line["Range: ".Length..])
+    .OrderBy(range => long.Parse(range["bytes=".Length..range.IndexOf('-')]))
+    .ThenBy(range => range.Length)
+    .ToArray();

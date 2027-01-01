@@ -346,7 +346,7 @@ cases:
   - id: solution
     role: solution
     claim: With --ohttp-relay naming the relay and --ohttp-keys the gateway's key configuration, curl seals the request to the gateway's key, posts it to the relay, and writes the answer the gateway seals back, exit 0.
-    run: curl -sS --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port3}}/ohttp-keys http://surl.test/hello.txt
+    run: curl -sS --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port3}}/ohttp-keys http://surl.test:{{port}}/hello.txt
     expect:
       exit: 0
       stdout: "hello from surl\n"

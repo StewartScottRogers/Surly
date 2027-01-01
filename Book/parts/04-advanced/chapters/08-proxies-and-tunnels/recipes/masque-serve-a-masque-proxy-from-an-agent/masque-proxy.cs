@@ -6,6 +6,8 @@
 //   outside-loopback  a target outside loopback
 //   login             fetch through a proxy with an account: with no login, a wrong one and the right one
 //   no-certificate    a masque listen URL with no certificate
+//   tcp               a fetch without --http3-only
+//   range             ask for --proxy-allow-origin with a range outside loopback
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Diagnostics;
@@ -28,6 +30,13 @@ if (scenario == "no-certificate")
     return 1;
 }
 
+if (scenario == "range")
+{
+    CallToolResult refused = await CallStartServerAsync("masque://127.0.0.1:0", ["--self-signed", "--proxy-allow-origin", "192.0.2.0/24"]);
+    Console.WriteLine(refused.Content.OfType<TextContentBlock>().Single().Text);
+    return 1;
+}
+
 RunningServer web = await StartServerAsync("https://127.0.0.1:0", ["--self-signed", "--http3"]);
 string[] proxyArguments = scenario == "login"
     ? ["--self-signed", "--proxy-user", "alice:s3cret"]
@@ -39,6 +48,9 @@ switch (scenario)
     case "outside-loopback":
         await FetchThroughProxyAsync("https://192.0.2.1/hello.txt");
         await PrintNewestTunnelAsync("refused");
+        break;
+    case "tcp":
+        await FetchThroughProxyAsync($"https://127.0.0.1:{web.Port}/hello.txt", http3Only: false);
         break;
     case "login":
         await FetchThroughProxyAsync($"https://127.0.0.1:{web.Port}/hello.txt");
@@ -83,10 +95,11 @@ async Task<RunningServer> StartServerAsync(string listenUrl, string[] surlArgume
 }
 
 // The login, when there is one, stands before the proxy's address: "alice:s3cret@".
-async Task FetchThroughProxyAsync(string url, string login = "")
+async Task FetchThroughProxyAsync(string url, string login = "", bool http3Only = true)
 {
     string template = $"https://{login}127.0.0.1:{proxy.Port}/.well-known/masque/udp/{{target_host}}/{{target_port}}/";
-    await RunCurlAsync(["-sS", "-k", "--max-time", "20", "--http3-only", "--masque", template, url]);
+    string[] version = http3Only ? ["--http3-only"] : [];
+    await RunCurlAsync(["-sS", "-k", "--max-time", "20", .. version, "--masque", template, url]);
 }
 
 async Task RunCurlAsync(string[] curlArguments)
@@ -122,9 +135,10 @@ async Task PrintNewestTunnelAsync(string state)
         bool hasTunnel = tunnel.ValueKind is JsonValueKind.Object;
         if (hasTunnel)
         {
-            bool isToOurServer = tunnel.GetProperty("target").GetString() == $"127.0.0.1:{web.Port}";
+            string target = tunnel.GetProperty("target").GetString()!;
+            string where = state == "closed" ? $"to our server: {target == $"127.0.0.1:{web.Port}"}" : $"target {target}";
             bool hasCarriedDatagrams = tunnel.GetProperty("datagrams_from_client").GetInt64() > 0;
-            Console.WriteLine($"{tunnel.GetProperty("tunnel_kind")} tunnel {state}, to our server: {isToOurServer}, carried datagrams: {hasCarriedDatagrams}");
+            Console.WriteLine($"{tunnel.GetProperty("tunnel_kind")} tunnel {state}, {where}, carried datagrams: {hasCarriedDatagrams}");
             return;
         }
 

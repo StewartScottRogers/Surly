@@ -24,6 +24,15 @@ cases:
       exit: 0
       stdout: "HTTP/3.0 200 hello from surl\nconnect-udp tunnel closed, to our server: True, datagrams both ways: True\n"
 
+  - id: tcp-is-not-carried
+    claim: Without Http3Only the request would use TCP, which the proxy does not carry, so Curl.Api throws CouldntConnect (7).
+    program: masque-proxy.cs
+    args: [tcp]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '^CurlException 7 CouldntConnect: --masque carries only UDP'
+
   - id: outside-loopback
     claim: A tunnel to an address outside loopback is refused, 403 with the reason in Proxy-Status, and opened, 101, once --proxy-allow-origin names its range.
     program: masque-proxy.cs

@@ -35,13 +35,17 @@ The `curl` tool runs `curl`{apos}s own arguments and answers `exitCode`, `standa
 
 The DoT lookup verifies the server{apos}s certificate with the call{apos}s own trust options (<<curl-adr-1353>>). `--cacert server.pem` trusts the test certificate, which is its own authority.
 
-Without it the certificate is not trusted and the call ends with exit `6`, `Could not resolve host`: the same code and message as a name the zone does not hold, `old-api.example.test`. An agent cannot tell the two apart from the answer; <<dns-resolve-names-over-tls-from-an-agent>> asks for the DNS answer itself to do so.
+Without it the certificate is not trusted and the call ends with exit `6`, `Could not resolve host`: the same code and message as a name the zone does not hold, `old-api.example.test`.
 
-The second `dns://` URL answers DoQ. A `curl` call with that URL and the name as its path asks it directly: `--dns-transport quic` sends the query over DoQ, `--cacert` trusts the test certificate, and `--dns-json` prints the answer as one line of JSON, whose `status` is `NOERROR` and whose A record{apos}s `data.address` is `127.0.0.1`.
+An agent cannot tell the two apart from the answer; <<dns-resolve-names-over-tls-from-an-agent>> asks for the DNS answer itself to do so.
+
+The second `dns://` URL answers DoQ. A `curl` call with that URL and the name as its path asks it directly:
+
+`--dns-transport quic` sends the query over DoQ, `--cacert` trusts the test certificate, and `--dns-json` prints the answer as one line of JSON, whose `status` is `NOERROR` and whose A record{apos}s `data.address` is `127.0.0.1`.
 
 `--dns-over-quic` is the other option of the pair, and only one of the two may be given: both in one call are refused before any lookup, `curl` exit `2`.
 
-`--dns-over-quic` works like its twin, `--cacert` included (<<curl-adr-1070>>): `api.example.test` is found and the file fetched. Hosts before v0.4.0-preview.33 checked a DoQ server{apos}s certificate against the system{apos}s trust store alone, so there the same call ends with exit `6`.
+`--dns-over-quic` works like its twin, `--cacert` included (<<curl-adr-1070>>): `api.example.test` is found and the file fetched.
 
 The program exits `0` when the `curl` call succeeded and `1` when it or `start_server` failed, after printing the exit code each answered. This recipe makes `curl` resolve through an encrypted server; to read the server{apos}s answers instead, see <<dns-resolve-names-over-tls-from-an-agent>>.
 

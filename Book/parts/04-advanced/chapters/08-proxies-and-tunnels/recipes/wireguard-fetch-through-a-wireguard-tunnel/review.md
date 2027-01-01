@@ -3,6 +3,15 @@
 
 Verdict: accept with fixes
 
+Reviewed 2027-01-01 by a reviewer who did not write the recipe, with Curl v1.0.2 and Surl v1.0.0 on Windows; lint and verify run after the changes. Linux and macOS not run. The stand-in cases need `python3` on PATH; here it was a copy of python.exe in a temporary environment.
+
+1. Cut an unproven statement about what `curl` does off Windows when nothing listens.
+2. Item 14: split two paragraphs. Added how to stop `surl`.
+
+## Earlier review
+
+Verdict: accept with fixes
+
 Checked against Book/REVIEW.md items 1 to 14, with recipe.yml, recipe.adoc and verified.yml. I re-ran `python3 build/verify.py wireguard-fetch-through-a-wireguard-tunnel` on Windows with pins p33 (surl 0.1.18, curl 0.4.0-preview.17): verified, 12 of 12 cases pass. `lint.py` reports 0 findings.
 
 1. **Item 4, missing case (added).** The Discussion says `--wireguard` is refused together with `--unix-socket`, but only the `--vm-socket` pairing had a case. I added the case `one-connection-option-unix-socket` (exit 2, stderr `curl: the options --wireguard and --unix-socket each supply the connection a transfer runs over; give only one of them`) and added `--unix-socket` to `curl-options`. It passes. I did not change any existing case.

@@ -35,7 +35,7 @@ So without `--remove-on-error` the changed file is left on disk under the name `
 
 `--remove-on-error` deletes the output file when the transfer fails, so a refused release leaves nothing behind. It deletes whatever `-o` named, even a good copy saved there earlier, so download to a new name and move it into place after exit 0.
 
-`-f` makes `curl` treat a `404` or any other error status as a failure, exit 22, before any digest is taken. With `--checksum` that happens without `-f` too, since an error page is never the file; giving it anyway keeps the script right when the digest is taken out. `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>).
+`-f` makes `curl` treat an error status such as `404` as a failure, exit 22, before any digest is taken. With `--checksum` that happens without `-f` too, since an error page is never the file; giving it anyway keeps the script right when the digest is taken out. `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>).
 
 A digest only helps if it comes from somewhere the attacker cannot also change: the release page over Hypertext Transfer Protocol Secure (HTTPS), a signed announcement, the project's own repository. A digest fetched from the same mirror as the file proves only that the mirror is consistent.
 

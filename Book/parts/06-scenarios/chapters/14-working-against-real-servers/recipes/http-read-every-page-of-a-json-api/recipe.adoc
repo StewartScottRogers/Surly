@@ -43,7 +43,7 @@ The script therefore compares each `next` with the first address. It follows onl
 
 A file `surl` serves has a `Link` header only when `--add-header` gives it one, the same every time; the case that shows it starts a third server with `--allow-anonymous`, which skips the login. The pages here, some of which break on purpose, come from `api-server.py`, a stand-in written with Python's standard library, which the recipe makes and starts.
 
-`surl` is the other host, for the cases about the login. The Solution does not start it. To try those commands, start it with `surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:8081/ &`.
+`surl` is the other host, for the cases about the login. The Solution starts it too.
 
 `--directory private` names what it serves, `--user ann:secret` gives it the same login as the API, and `--allow-plaintext-auth` lets it take that password over plain Hypertext Transfer Protocol (HTTP), which is for loopback tests only.
 
@@ -53,7 +53,7 @@ Against a real server, start at an `https` address. Some APIs put the items insi
 
 A real list can also change while you read it, so an item can arrive twice or not at all. Expect a limit on requests too; <<http-wait-as-long-as-retry-after-says>> shows the waiting.
 
-`-u ann:secret` sends the login with each request, `-s` hides the progress meter, `-S` keeps error messages, and `-o` puts the body in a file. Stop the server the Solution started with `kill %1`, and `kill %2` if you started `surl`.
+`-u ann:secret` sends the login with each request, `-s` hides the progress meter, `-S` keeps error messages, and `-o` puts the body in a file. Stop the two servers the Solution started with `kill %1 %2`.
 
 Do not use this for a container registry, which wants a token first; use <<oci-list-tags-with-a-registry-token>>.
 
