@@ -847,6 +847,20 @@ This run was on a machine with no cached `curlreview/*` images and no WSL Ubuntu
 Method: without a WSL Ubuntu, `docker create ubuntu:26.04`, `docker export` it and `wsl --import` the file as a temporary
 distro. It reaches containers published on `127.0.0.1`. Remove it with `wsl --unregister` when the run ends.
 
+## New uses in the 2027-01-01 review
+
+No new image. The run stopped pulling images part way (disk and memory short).
+
+| Image | New reason |
+| --- | --- |
+| `nginx:1.30.8-alpine` | Early answers and repeated `-d`/`-T` uploads over HTTP/2; `-Z` connection reuse over HTTP/1.1 and HTTP/2 against curl 8.24.0. |
+| `linuxserver/openssh-server:10.3_p1-r2-ls244` | SFTP and SCP differential cases, bad password and unknown host key, from Windows. |
+| `ubuntu:26.04` | Exported and imported as a temporary WSL distro, with its own `sshd`, to run the Linux build where no distro was installed. |
+| `curlimages/curl:8.24.0` | Exported root file system run inside that distro as the Linux reference. Rewrite its absolute library symlinks and start it through its `ld-musl` with `--library-path`. |
+
+On this machine `docker run` with a bind mount of a scratchpad folder hung; `docker create`, `docker cp`, `docker start`
+worked.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM,

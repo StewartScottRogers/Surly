@@ -91,7 +91,7 @@ cases:
 
   - id: four-ranges
     claim: With 4 segments curl asks for bytes 0-0 to learn the length, then for four ranges of 75 bytes, five requests in all; -v shows them.
-    run: curl -s -v --segments 4 -o {{null}} http://127.0.0.1:{{port}}/records.txt 2>&1 | grep "^> Range:" | tr -d "\r" | sort -t= -k2 -n
+    run: curl -s -v --segments 4 -o {{null}} http://127.0.0.1:{{port}}/records.txt 2>&1 | grep "^> Range:" | tr -d "\r" | sort -t - -k2 -n
     expect:
       exit: 0
       stdout: "> Range: bytes=0-0\n> Range: bytes=0-74\n> Range: bytes=75-149\n> Range: bytes=150-224\n> Range: bytes=225-299\n"

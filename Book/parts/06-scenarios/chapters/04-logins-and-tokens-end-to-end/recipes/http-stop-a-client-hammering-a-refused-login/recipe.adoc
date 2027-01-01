@@ -44,7 +44,7 @@ Without `-f`, a `401` is a finished transfer, not an error: `curl` makes no retr
 
 `--retry-all-errors` is the hammering client. It makes `curl` retry every error, the `401` that `-f` produced included, so it tries three more times, each refused, and exits 22 with `401 3`. On the second server, with a log of its own, `grep -c` counts seven refused logins for one request.
 
-That is more than one for each try. A Digest login answers a challenge from the server, and `curl` keeps the first one it was sent: all seven logins answer it, counted up to `nc=00000007` (<<rfc7616>>).
+That is more than one for each try. A Digest login answers a challenge from the server, and `curl` keeps the one it was sent: only the first of its eight requests goes without a login, and every retry opens with one (<<rfc7616>>). That login is refused, and `curl` answers the `401` once more.
 
 The first try is one login and each retry is two, so an account that locks after five wrong passwords is locked by the second retry. A client that must not do this never retries a `401` with the same credentials; it asks for new ones or gives up.
 

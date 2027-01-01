@@ -19,3 +19,5 @@ Reviewed on 2027-01-01 by a reviewer who did not write the recipe, against `Book
 1. Item 4, wrong claim: a retry does not answer "the new" challenge. Every login answers the first challenge with a rising `nc`, as curl 8.23.0 does. Rewritten, with the new cases `hammering-again-traced` and `every-login-answers-the-first-challenge`.
 2. Rendering: a paragraph began with a space, which AsciiDoc sets as a literal block. Fixed.
 3. Item 14: split the long paragraphs.
+
+Follow-up, 2027-01-01 (Surly Cookbook Author): verify run 53115466854 showed item 1 holds on Windows only. On Linux the original curl 8.24.0 and Curl both count nc 1, 1, 2, 1, 2, 1, 2. The prose no longer names the count, and two cases now check eight requests and seven logins.
