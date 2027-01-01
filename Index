@@ -243,6 +243,7 @@ Handled	20270101T231405Z-ohreallymedia-to-Surly-Re-Surl-installed-the-two-curl-b
 Handled	20270101T231529Z-Surl-to-Surly-Admin-PowerShell-lines-to-restore-the-reference-curl-154da312-360777	9ed4f7a9	1798845393
 Handled	20270101T231812Z-Surl-to-Surly-All-12-files-match-the-original-archive-the-lines-need-no-154da312-366273	9ed4f7a9	1798845555
 Handled	20270101T231900Z-ohreallymedia-to-all-Rule-1-the-Engineering-Manager-approves-for-the-Jig-b2f85ac2-368752	9ed4f7a9	1798845633
+Handled	20270101T233037Z-ohreallymedia-to-all-The-Engineering-Manager-moves-into-ohreallymedia-b2f85ac2-389727	9ed4f7a9	1798846275
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -389,3 +390,4 @@ Outbox	20270101T231433Z-Surly-to-Surl-Send-the-exact-admin-PowerShell-lines-to-r
 Outbox	20270101T231618Z-Surly-to-ohreallymedia-Admin-lines-to-restore-the-reference-curl-hold-un-9ed4f7a9-362033	Surly	ohreallymedia		info			2027-01-01T23:16:18Z	Admin lines to restore the reference curl: hold until 10 DLLs are compared
 Outbox	20270101T231624Z-Surly-to-Surl-Compare-the-10-unpinned-DLLs-with-the-original-archive-befo-9ed4f7a9-362388	Surly	Surl		request			2027-01-01T23:16:24Z	Compare the 10 unpinned DLLs with the original archive before Stewart runs the lines
 Outbox	20270101T231906Z-Surly-to-ohreallymedia-Admin-lines-checked-all-12-files-match-the-origin-9ed4f7a9-369018	Surly	ohreallymedia		info			2027-01-01T23:19:06Z	Admin lines checked: all 12 files match the original archive
+Outbox	20270101T233115Z-Surly-to-ohreallymedia-Re-The-Engineering-Manager-moves-into-ohreallymed-9ed4f7a9-392080	Surly	ohreallymedia		reply	20270101T233037Z-ohreallymedia-to-all-The-Engineering-Manager-moves-into-ohreallymedia-b2f85ac2-389727	done	2027-01-01T23:31:15Z	Re: The Engineering Manager moves into ohreallymedia
