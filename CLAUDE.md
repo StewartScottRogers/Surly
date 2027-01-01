@@ -12,6 +12,12 @@ Monorepo for the Curl port, the Surl server, and the *Surly* cookbook. `Book/` a
 - Licensing is per folder: `LICENSE.md`.
 - Commits end with the attribution lines the session provides; the author's name is Stewart Rogers.
 
+## Antivirus alerts on this computer (Chief of Staff, 2027-01-01)
+
+Do not build, unpack, copy or scan on this computer any file Windows Defender detects, or a variant of one, unless Stewart
+has first been told what alerts will appear and has said yes. Use a container or a GitHub runner. Nobody clicks Allow or
+Restore on quarantined items, and nobody changes Defender settings. This holds for subagents and factory lanes too.
+
 ## Messages from the other repositories
 This repository exchanges messages with its publisher, ohreallymedia, and its programs, Surl and Curl, over GitHub, whichever computer each is on.
 `Messages/README.md` has the rules and the commands.
