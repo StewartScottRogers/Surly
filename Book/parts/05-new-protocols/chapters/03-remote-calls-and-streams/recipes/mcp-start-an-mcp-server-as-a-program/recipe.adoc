@@ -24,6 +24,8 @@ There is no server to start first and none to stop afterwards: the `surl` that `
 
 ==== Discussion
 
+WARNING: In `curl` v1.0.2 and earlier, an `mcp+stdio` URL can run a program of that name from the current folder instead of the one on the `PATH`. Run it only from a folder whose contents you trust.
+
 The Model Context Protocol (MCP) defines two transports: Streamable HTTP, which `surl` serves on a port for an `mcp://` listen URL, and stdio, where the client starts the server as a program and the two exchange JavaScript Object Notation Remote Procedure Call (JSON-RPC) messages over the program's standard input and output, one message per line (<<mcp-spec>>). Most MCP clients start their servers the second way. The listen URL `mcp+stdio:` makes `surl` that kind of program: it names no host, port or path, and serves one session (<<surl-readme>>).
 
 On the client side, `mcp+stdio://localhost/surl?--directory&site&mcp+stdio:` is how `curl` spells "start this program". The path names the program, found on the `PATH`; the query, split at `&`, is its arguments, so `curl` runs `surl --directory site mcp+stdio:`. It then opens the session, sends the `tools/call` that `-d @read.json` reads from the file, writes each content item the tool returns on a line of its own, and closes `surl`{apos}s input. `read_file` returns `hello.txt` from the directory `--directory site` serves; the file's own newline and the one `curl` adds make two. Without `-d`, `curl` lists the tools instead, one line each: name, tab, description. Upstream curl has no `mcp+stdio` scheme; this one is an extension of the Curl port (<<curl-protocols>>, <<curl-readme>>). A program that cannot be started is exit `7`, `Failed to start the MCP server`, and the program's name.
