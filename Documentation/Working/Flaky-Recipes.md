@@ -14,4 +14,4 @@ A full CI run makes about 3,500 recipe runs, and one of them often needs a retry
 | `http-post-a-form-with-curl-mime` | macOS, run 52519456841 | `0 bytes sent`, not 325: Curl sends the head and a small form apart, and surl's 405 came between | fixed in Curl v1.0.0; first try on all three platforms, run 52637525554 |
 | `surl-recover-a-pipeline-from-a-midway-fault` | Linux, runs 51148671864 and 51423600570 | case `three-cuts`: 2 log lines, not 3: a restart killed surl before it logged the cut | fixed in the recipe: it waits before each restart |
 | `masque-run-http3-through-a-masque-proxy-from-an-agent` | Windows, run 52961194650 | case `connect-ip`: curl exit 56, `QUIC: the datagram channel failed` | open: seen once, told to Curl |
-| `content-digest-check-a-body-with-digest-fields` | Windows, run 52961194650 | case `request-fields`: the echoed request fields differed from the expected text | open: seen once |
+| `content-digest-check-a-body-with-digest-fields` | Windows, run 52961194650 | cases `request-fields` and the like: the right header lines, each followed by a blank line | fixed in the recipe: carriage returns are stripped before comparing |
