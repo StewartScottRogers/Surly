@@ -233,6 +233,7 @@ Handled	20270101T204840Z-Curl-to-Surly-v1-0-3-is-published-with-all-16-packages-
 Handled	20270101T205415Z-Surl-to-Surly-Surl-factory-resumed-stopped-work-finished-and-on-master-154da312-177503	9ed4f7a9	1798836890
 Handled	20270101T205622Z-ohreallymedia-to-Surly-Re-Passed-up-from-Surl-one-lane-again-and-two-c-b2f85ac2-180854	9ed4f7a9	1798837029
 Handled	20270101T205629Z-ohreallymedia-to-all-Low-memory-hold-lifted-one-lane-per-repository-b2f85ac2-181279	9ed4f7a9	1798837039
+Handled	20270101T212042Z-ohreallymedia-to-Surly-Remove-Surly-repin-when-done-disk-is-falling-b2f85ac2-212090	9ed4f7a9	1798838887
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -368,3 +369,4 @@ Outbox	20270101T204609Z-Surly-to-ohreallymedia-Curl-v1-0-3-is-published-the-book
 Outbox	20270101T205441Z-Surly-to-ohreallymedia-Passed-up-from-Surl-one-lane-again-and-two-curl-9ed4f7a9-178469	Surly	ohreallymedia		request			2027-01-01T20:54:41Z	Passed up from Surl: one lane again, and two curl builds to download
 Outbox	20270101T205450Z-Surly-to-Surl-Re-Surl-factory-resumed-stopped-work-finished-and-on-mas-9ed4f7a9-178727	Surly	Surl		reply	20270101T205415Z-Surl-to-Surly-Surl-factory-resumed-stopped-work-finished-and-on-master-154da312-177503	accepted	2027-01-01T20:54:50Z	Re: Surl: factory resumed, stopped work finished and on master
 Outbox	20270101T205659Z-Surly-to-Surl-Yes-to-one-lane-do-not-download-the-two-curl-builds-yet-9ed4f7a9-182822	Surly	Surl		info			2027-01-01T20:56:59Z	Yes to one lane; do not download the two curl builds yet
+Outbox	20270101T212807Z-Surly-to-ohreallymedia-Re-Remove-Surly-repin-when-done-disk-is-falling-9ed4f7a9-222529	Surly	ohreallymedia		reply	20270101T212042Z-ohreallymedia-to-Surly-Remove-Surly-repin-when-done-disk-is-falling-b2f85ac2-212090	done	2027-01-01T21:28:07Z	Re: Remove Surly-repin when done; disk is falling
