@@ -56,12 +56,12 @@ cases:
       exit: 0
       stdout: "hello from surl\n"
 
-  - id: http-never-lists
-    claim: The http listen URL answers a folder 404 Not Found, --list-directories or not, with a body of one line, 404 Not Found, and no listing.
+  - id: http-index-page
+    claim: With --list-directories, the http listen URL answers a folder 200 with an HTML index page, one link for each name, the same names the WebSocket listing holds.
     run: curl -s -w "%{http_code}" http://127.0.0.1:{{port}}/
     expect:
       exit: 0
-      stdout: "404 Not Found\n404"
+      stdout: "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Index</title>\n</head>\n<body>\n<ul>\n<li><a href=\"hello.txt\">hello.txt</a></li>\n<li><a href=\"sub/\">sub/</a></li>\n</ul>\n</body>\n</html>\n200"
 
   - id: http-serves-files
     claim: The http listen URL serves the same directory's files as usual.

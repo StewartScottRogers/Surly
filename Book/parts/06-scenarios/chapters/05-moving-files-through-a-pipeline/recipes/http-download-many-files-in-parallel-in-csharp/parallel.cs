@@ -3,7 +3,7 @@
 // at once with one CurlClient, saves them under out-<case>/ and checks every saved file is whole.
 // Run: dotnet run parallel.cs -- <case>
 //   capped    MaxConnectionsPerHost 4, under the server's limit (the default)
-//   equal     MaxConnectionsPerHost 8, the server's limit, each response held 250 ms: counts the connections open at once
+//   equal     MaxConnectionsPerHost 8, the server's limit: counts the connections open at once
 //   uncapped  no cap on the client
 //   retry     no cap, and each 503 sent again a second later, up to ten times
 #:package Surly.Surl.Api@1.0.1
@@ -46,12 +46,9 @@ for (int number = 1; number <= FileCount; number++)
     options.Files[$"f{number}.bin"] = contents;
 }
 
-// In the equal case the server holds each response a quarter of a second before it answers,
-// so the requests overlap however fast the machine is, and the client has to open all it may.
-if (isEqualCase)
-{
-    options.Faults.Add(SurlFault.Delay(TimeSpan.FromMilliseconds(250)) with { Stage = FaultStage.Command });
-}
+// The server holds each response a quarter of a second before it answers, so the requests
+// overlap however fast the machine is, and the client has to open all the connections it may.
+options.Faults.Add(SurlFault.Delay(TimeSpan.FromMilliseconds(250)) with { Stage = FaultStage.Command });
 
 await using SurlServer server = await SurlServer.StartAsync(options);
 
