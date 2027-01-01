@@ -3,6 +3,13 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
+## Where the author stopped, 2027-01-01 (factory closed by Stewart)
+
+- Done and on `master`: the `content-digest` flake fix, published and checked.
+- Item 1 below, the full fitness review: not started. No testing was run.
+- Waiting on Stewart: may the author use parallel agents for items 1 and 2? This computer has 16 GB and ran low on memory while idle, so start with one agent.
+- From Curl (2027-01-01, no release): on macOS some untrusted chains exit 35 where C curl exits 60 (Curl BL-7694). Check the certificate recipes when a release includes the work.
+
 ## After 1.0.0
 
 Since 2026-12-31 the book stands on Surl v1.0.0 and Curl v1.0.2: all 1,264 recipes pass on Linux, Windows and macOS (run 52961194650). The hold on new protocols (ADR-0035) ended with the 1.0.0 release.
