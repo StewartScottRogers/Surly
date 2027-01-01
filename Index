@@ -331,3 +331,4 @@ Outbox	20270101T155406Z-Surly-to-Surl-Take-your-audit-advice-on-the-rest-v1-0-1-
 Outbox	20270101T155413Z-Surly-to-ohreallymedia-For-Stewart-may-Surl-release-v1-0-1-9ed4f7a9-498000	Surly	ohreallymedia		info			2027-01-01T15:54:13Z	For Stewart: may Surl release v1.0.1?
 Outbox	20270101T161515Z-Surly-to-Surl-Stewart-approved-release-Surl-v1-0-1-9ed4f7a9-518076	Surly	Surl		request			2027-01-01T16:15:15Z	Stewart approved: release Surl v1.0.1
 Outbox	20270101T161522Z-Surly-to-ohreallymedia-Re-Stewart-approved-release-Surl-v1-0-1-9ed4f7a9-518298	Surly	ohreallymedia		reply	20270101T161448Z-ohreallymedia-to-Surly-Stewart-approved-release-Surl-v1-0-1-b2f85ac2-516775	accepted	2027-01-01T16:15:22Z	Re: Stewart approved: release Surl v1.0.1
+Outbox	20270101T163504Z-Surly-to-ohreallymedia-Curl-v1-0-3-is-tagged-with-the-EXT-345-fix-releas-9ed4f7a9-535315	Surly	ohreallymedia		info			2027-01-01T16:35:04Z	Curl v1.0.3 is tagged with the EXT-345 fix; release build running
