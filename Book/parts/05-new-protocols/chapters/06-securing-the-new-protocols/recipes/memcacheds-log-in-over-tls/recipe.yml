@@ -4,7 +4,7 @@ key: memcacheds-log-in-over-tls
 title: Logging In to Memcached over TLS
 protocols: [memcacheds]
 tier: new-protocols
-surl-options: [--cert, --key, --user]
+surl-options: [-v, --log-file, --cert, --key, --user, --allow-anonymous]
 curl-options: [--cacert, -k, -u, -d, --next, -s, -S]
 exit-codes: [0, 58, 60, 67]
 references: [surl-readme, curl-readme, memcached-protocol, rfc8446]
@@ -16,6 +16,9 @@ setup:
 servers:
   main:
     command: surl --cert server.pem --key server.key --user alice:s3cret memcacheds://127.0.0.1:{{port}}/
+    ready: port
+  open:
+    command: surl -v --log-file open.log --cert server.pem --key server.key --allow-anonymous memcacheds://127.0.0.1:{{port3}}/
     ready: port
 
 cases:
@@ -78,3 +81,17 @@ cases:
     expect:
       exit: 58
       stderr-contains: "needs a certificate"
+
+  - id: a-cache-with-no-login
+    claim: Given -u for a cache that wants no login, curl stores the value and exits 0.
+    run: curl -s --cacert server.pem -u alice:s3cret -d hello memcacheds://127.0.0.1:{{port3}}/set/plain
+    expect:
+      exit: 0
+      stdout: "STORED\n"
+
+  - id: asked-first-and-sent-no-login
+    claim: That server's log shows every line curl sent it, the request for the version first, then the value, and no login.
+    run: grep " < " open.log | tr -d '\r' | sed 's/^#[0-9]* //'
+    expect:
+      exit: 0
+      stdout: "< version\\r\\n\n< set plain 0 0 5\\r\\n\n< hello\\r\\n\n"

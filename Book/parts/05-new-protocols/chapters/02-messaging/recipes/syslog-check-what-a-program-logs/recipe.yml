@@ -97,3 +97,10 @@ cases:
     expect:
       exit: 2
       stderr-contains: "syslog:// needs --allow-anonymous: nobody can log in over it"
+
+  - id: host-and-time-left-out
+    claim: With no host and no time in the URL, curl fills both in, a timestamp and a name that is not empty.
+    run: curl -s -d unnamed "syslog://127.0.0.1:{{port}}/?severity=debug" && sleep 1 && curl -s mqtt5://127.0.0.1:{{port2}}/syslog/user/debug
+    expect:
+      exit: 0
+      stdout-matches: '\A<15>1 \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S* [^ -]\S* curl - - - unnamed\Z'

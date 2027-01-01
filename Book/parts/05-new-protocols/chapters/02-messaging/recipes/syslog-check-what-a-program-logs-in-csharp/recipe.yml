@@ -8,7 +8,7 @@ tier: new-protocols
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, SurlServerMessages, SurlLogPage, SurlNotFoundException, CurlClient, CurlRequest, CurlException]
 exit-codes: [0, 3]
-references: [surl-readme, curl-readme, rfc5424, rfc3164]
+references: [surl-readme, curl-readme, rfc5424, rfc5426, rfc3164]
 triplet: syslog-check-what-a-program-logs
 
 fixtures: {}

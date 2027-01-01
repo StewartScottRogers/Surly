@@ -5,6 +5,7 @@
 //   missing     a key that is not there
 //   list        the keys that match a pattern
 //   plain-text  a seed that is not base64
+//   plain-word  a seed in plain words that happen to be valid base64
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text;
@@ -45,6 +46,15 @@ switch (scenario)
     case "plain-text":
         CallToolResult refused = await RunStoreAsync("set_item", new() { ["key"] = "visits!", ["value"] = "nine!" });
         Console.WriteLine($"set_item with plain text: tool error, {TextOf(refused)}");
+        break;
+    case "plain-word":
+        CallToolResult accepted = await RunStoreAsync("set_item", new() { ["key"] = "greeting", ["value"] = "greeting" });
+        Console.WriteLine($"set_item with a plain word: {(accepted.IsError == true ? "tool error" : "done")}");
+        // Under the same undecoded word the item is there: the bytes it decodes to, not the word.
+        CallToolResult stored = await RunStoreAsync("read_item", new() { ["key"] = "greeting" });
+        byte[] storedBytes = stored.StructuredContent!.Value.GetProperty("result").GetProperty("value").GetBytesFromBase64();
+        Console.WriteLine($"read_item with the same word: {storedBytes.Length} bytes");
+        await ReadItemAsync("greeting");
         break;
     default:
         await SetItemAsync("greeting", "hello");
