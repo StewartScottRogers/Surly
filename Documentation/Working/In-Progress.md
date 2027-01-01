@@ -7,7 +7,7 @@ Work that is started and not finished. Update it when work stops or moves on, an
 
 - **Curl v1.0.3** (tagged 17e3efc8, fixes EXT-345): release run 53166420510 was queued for macOS runners at 11:40 local. When the release and its packages are out: re-pin (`Re-pinning.md`), change or remove the "`curl` v1.0.2 and earlier" warning in the four `mcp+stdio` recipes, and check those recipes.
 - **Then, Stewart's order:** stage 1, re-check every open fitness finding on v1.0.3; finish stage 2, which covered only `coap`/`coaps` (report `DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T0811.md`, EXT-348 to 351): `signalr`, `socketio`, `webtransport` and the extension options remain; then build a regression script in `DockerServerTests/` that re-runs the findings' acceptance checks. Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`).
-- **Surl v1.0.1:** Stewart, 2027-01-01, in the Chief of Staff's session: "yes, release Surl v1.0.1". Release run 53177458581 was waiting for macOS runners at 11:40. Tell the Chief of Staff when it is published.
+- **Surl v1.0.1:** published 2027-01-01T19:44Z (https://github.com/StewartScottRogers/Surl/releases/tag/v1.0.1); the Chief of Staff was told. Re-pin to it together with Curl v1.0.3, in one re-pin.
 - Both engineers were asked on 2027-01-01 to see their release through.
 - From Curl (2027-01-01): on macOS some untrusted chains exit 35 where C curl exits 60 (Curl BL-7694). Check the certificate recipes when a release includes the work.
 
