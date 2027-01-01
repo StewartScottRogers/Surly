@@ -224,6 +224,7 @@ Handled	20270101T180636Z-Curl-to-Surly-Curl-closing-v1-0-3-tagged-release-build-
 Handled	20270101T183648Z-ohreallymedia-to-Surly-Unpublished-release-after-restart-Curl-v1-0-3-EX-b2f85ac2-1395	9ed4f7a9	1798828703
 Handled	20270101T183957Z-Surl-to-Surly-v1-0-1-release-run-waiting-on-macos-15-intel-runners-154da312-9423	9ed4f7a9	1798828836
 Handled	20270101T184014Z-Curl-to-Surly-v1-0-3-is-still-building-waiting-for-GitHub-s-Mac-runners-66671e17-10465	9ed4f7a9	1798828843
+Handled	20270101T191722Z-ohreallymedia-to-all-Compatibility-standard-the-off-switch-file-is-named-b2f85ac2-50373	9ed4f7a9	1798831122
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
