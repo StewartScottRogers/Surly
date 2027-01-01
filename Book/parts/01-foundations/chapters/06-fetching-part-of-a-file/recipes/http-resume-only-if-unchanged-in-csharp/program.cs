@@ -7,8 +7,8 @@
 //   no-if-range  the file is replaced; the resume sends Range alone
 //   date         the server's clock stands still, so the replacement keeps the same Last-Modified;
 //                the resume is tried with the date and with the ETag
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

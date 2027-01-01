@@ -7,8 +7,8 @@
 //   swallowed      HttpVersion.Http3 against a TFTP listener on the same port number
 //   swallowed-only HttpVersion.Http3Only against it, with a 2 s connect timeout
 //   h3             HttpVersion.Http3 against a server with --http3
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

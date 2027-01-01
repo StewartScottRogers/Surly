@@ -3,8 +3,8 @@
 // test keeps the server's verbose log in ci-logs/surl.log for the job to upload, and fails. The
 // log already holds no password or token: the server writes **** in their place.
 // Run: dotnet run keep-logs.cs [-- <ftps password>]   (the right one, s3cret, by default)
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

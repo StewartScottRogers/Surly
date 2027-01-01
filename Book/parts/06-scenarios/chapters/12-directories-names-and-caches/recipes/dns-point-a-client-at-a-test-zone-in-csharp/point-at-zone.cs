@@ -6,8 +6,8 @@
 //   not-in-zone    call old-api.example.test, a name the zone does not hold
 //   no-doh         call api.example.test with the system's resolver
 //   untrusted      call api.example.test without trusting the DNS server's certificate
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

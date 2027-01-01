@@ -19,8 +19,8 @@
 //   changed       fetch a report whose Content-Digest does not match its body
 //   changed-repr  fetch a report whose Repr-Digest does not match its body
 //   none          fetch a report the server sends with no digest field
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Net;
 using System.Security.Cryptography;

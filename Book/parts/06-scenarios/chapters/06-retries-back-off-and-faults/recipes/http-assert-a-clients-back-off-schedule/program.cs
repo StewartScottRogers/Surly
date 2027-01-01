@@ -8,8 +8,8 @@
 //   gaps      each gap against its range
 //   summary   the retry count and the final status
 //   faults    what the server recorded about the failures
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Surl.Api;

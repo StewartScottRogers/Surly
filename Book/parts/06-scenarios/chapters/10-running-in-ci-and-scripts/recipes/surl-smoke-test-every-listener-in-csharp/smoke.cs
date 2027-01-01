@@ -5,8 +5,8 @@
 //   all   every listener of the environment (the default)
 //   hung  HTTP, then a listener that accepts but never answers, then IMAP
 //   gone  a URL whose server has stopped, then FTP
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Codes;

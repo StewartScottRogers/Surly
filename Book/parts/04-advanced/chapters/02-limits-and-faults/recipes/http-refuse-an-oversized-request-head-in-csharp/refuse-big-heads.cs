@@ -4,8 +4,8 @@
 //   length   how many x characters follow session= in the Cookie header (1200 if not given)
 //   limit    the largest request head in bytes (1024 if not given), or the word
 //            default to leave surl's own limit in place
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Surl.Api;

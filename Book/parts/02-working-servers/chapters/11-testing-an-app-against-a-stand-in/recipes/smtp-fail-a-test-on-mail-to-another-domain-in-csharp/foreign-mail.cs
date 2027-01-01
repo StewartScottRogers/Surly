@@ -2,8 +2,8 @@
 // A test that an app cannot mail outside its domains: an in-process surl serves example.com and
 // example.org, the app's sends go through Curl.Api, and the refusal is found in the recorded exchange.
 // Run: dotnet run foreign-mail.cs
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

@@ -8,8 +8,8 @@
 //   vanished      a name that is listed no more
 //   hidden        the dot file, asked for by name
 //   sub           the subfolder, fetched by the same routine
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

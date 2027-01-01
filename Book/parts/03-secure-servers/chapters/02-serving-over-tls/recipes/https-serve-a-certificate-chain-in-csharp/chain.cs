@@ -2,8 +2,8 @@
 // A C# file-based app: `dotnet run chain.cs -- SCENARIO`. The certificates come from setup: in
 // recipe.yml, which makes root.pem, a leaf chain.pem and others, in the program's folder.
 //   fetch (the default), leaf-only, no-trust, root-in-the-file, leaf-first, key-match
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

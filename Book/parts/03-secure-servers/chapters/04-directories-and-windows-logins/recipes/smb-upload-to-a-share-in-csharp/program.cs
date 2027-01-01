@@ -2,8 +2,8 @@
 // Serves one directory over SMB and HTTP with Surl.Api, uploads to it over SMB with Curl.Api,
 // and reads the file back over HTTP and SMB.
 // Run: dotnet run program.cs -- allow    (also: closed, small)
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

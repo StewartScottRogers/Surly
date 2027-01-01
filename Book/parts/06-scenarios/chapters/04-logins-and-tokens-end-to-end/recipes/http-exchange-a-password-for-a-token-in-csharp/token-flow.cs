@@ -5,8 +5,8 @@
 //   (no argument)  the right password, and the token the login hands back
 //   <password>     log in with this password instead
 //   <token>        call the API with this token instead of the one handed back
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

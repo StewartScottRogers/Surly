@@ -3,7 +3,7 @@
 // for C#: DESCRIBE, SETUP, PLAY, RECEIVE until the last RTP packet, TEARDOWN. The RTP payloads
 // are saved, in order, to the output file.
 // Run: dotnet run rtsp-play.cs -- <rtsp-url> <output-file> [transport]
-#:package Surly.Libcurl@1.0.2
+#:package Surly.Libcurl@1.0.3
 
 using System.Text;
 using Curl.Api.Callbacks;

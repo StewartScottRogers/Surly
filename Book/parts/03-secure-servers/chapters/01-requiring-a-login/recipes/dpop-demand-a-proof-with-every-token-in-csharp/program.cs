@@ -8,8 +8,8 @@
 //   algorithm  a server that takes ES256 signatures alone
 //   clock      a server whose clock is ten minutes ahead of the client's
 //   no-token   a server with no token to take
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Buffers.Text;
 using System.Security.Cryptography;

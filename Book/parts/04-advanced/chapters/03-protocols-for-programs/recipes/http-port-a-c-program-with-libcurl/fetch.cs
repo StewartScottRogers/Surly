@@ -2,7 +2,7 @@
 // fetch.c, the classic libcurl easy-handle program, ported call for call to C# with Libcurl,
 // the libcurl API for C#. Each line names the C call it stands for.
 // Run: dotnet run fetch.cs -- <url>
-#:package Surly.Libcurl@1.0.2
+#:package Surly.Libcurl@1.0.3
 
 using Curl.Api.Callbacks;
 using Curl.Api.Codes;

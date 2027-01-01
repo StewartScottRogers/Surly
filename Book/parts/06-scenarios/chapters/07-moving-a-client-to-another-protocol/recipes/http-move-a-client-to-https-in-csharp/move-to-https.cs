@@ -11,8 +11,8 @@
 //   after-plain     after the move: a client still on the plain URL
 //   after-record    after the move: both clients, then the scheme of every exchange recorded
 //   no-certificate  an https listen URL with no certificate
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

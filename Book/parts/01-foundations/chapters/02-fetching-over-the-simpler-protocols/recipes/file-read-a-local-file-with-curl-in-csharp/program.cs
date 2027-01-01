@@ -6,8 +6,8 @@
 //   server        read the same bytes from an http:// URL served by Surl.Api
 //   missing       read a file that is not there
 //   host          read a file:// URL that names a host other than localhost
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

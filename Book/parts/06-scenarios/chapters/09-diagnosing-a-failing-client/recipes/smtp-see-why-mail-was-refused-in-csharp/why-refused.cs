@@ -3,8 +3,8 @@
 // waits for the SMTP exchange to end and reads the refused command and reply from Surl.Api's record,
 // and surl's reason from its log.
 // Run: dotnet run why-refused.cs
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

@@ -8,8 +8,8 @@
 //   two            one order to Ann and Bob in one send
 //   unknown        one order to an address with no mailbox
 //   replies        the three orders and one to the address with no mailbox; each send's reply
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Collections.Concurrent;
 using System.Text;

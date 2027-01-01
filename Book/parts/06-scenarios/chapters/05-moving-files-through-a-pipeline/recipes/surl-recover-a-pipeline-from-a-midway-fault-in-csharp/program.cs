@@ -6,8 +6,8 @@
 //   (none)   the pipeline with one more try for a failed step (the default)
 //   stop     the pipeline as first written, which stops at the first failure
 //   events   the default run, then the server's fault events
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

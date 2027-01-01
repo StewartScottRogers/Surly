@@ -8,8 +8,8 @@
 //   smtp           send the same mail for anne@example.com over SMTP instead
 //   right          seed for ann@example.com
 //   catch-all      seed for anne@example.com with a catch-all mailbox for example.com
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

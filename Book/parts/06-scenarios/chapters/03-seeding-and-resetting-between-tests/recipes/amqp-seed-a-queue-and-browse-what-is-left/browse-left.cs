@@ -6,8 +6,8 @@
 //   greedy         the worker takes three; the test expects three left and fails
 //   unknown-queue  the seed names a queue the server does not have
 //   no-plaintext   the server keeps its default: no password in clear without TLS
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

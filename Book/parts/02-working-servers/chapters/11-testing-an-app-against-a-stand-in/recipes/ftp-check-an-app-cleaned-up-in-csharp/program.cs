@@ -11,8 +11,8 @@
 //   server-listing   the same server: its own listing
 //   uploads-off      a server that takes no uploads: the app
 //   nothing-written  the same server: the check
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

@@ -6,8 +6,8 @@
 //   missing.csv    fetch a path the server does not have: 404
 //   busy.csv       fetch a path the server answers 503 Service Unavailable
 //   stopped        stop the server first, then fetch report.csv
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Net;
 using Curl.Api;

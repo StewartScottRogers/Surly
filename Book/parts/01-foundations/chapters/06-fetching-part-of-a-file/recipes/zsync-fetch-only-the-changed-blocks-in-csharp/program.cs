@@ -7,8 +7,8 @@
 //   no-seed        the seed is not there, so every block is missing
 //   other-version  the URL serves a version the control file does not describe
 //   not-control    the control file is not a control file
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

@@ -7,8 +7,8 @@
 //   strict      the same server with AllowAnonymous and AllowUploads left off
 //   no-uploads  AllowAnonymous on, AllowUploads left off
 //   on-disk     ask for the fixtures folder as DataDirectory and in Files at once
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

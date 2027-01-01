@@ -4,8 +4,8 @@
 // Run: dotnet run compare-requests.cs [-- no-host]
 //   (no argument)  the bad client writes its header with a space before the colon
 //   no-host        the bad client sends no Host header
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using System.Text;

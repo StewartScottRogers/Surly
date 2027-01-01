@@ -2,8 +2,8 @@
 // A test that runs a repository's .http file: read the requests with CurlRequest.FromHttpFile,
 // send each to an in-process Surl.Api server, and fail on the first answer that is not a success.
 // Run: dotnet run run-http-file.cs [-- FILE [ENVIRONMENT [drifted]]]
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

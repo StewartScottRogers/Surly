@@ -6,8 +6,8 @@
 //   wrong-digest  check the same download against another digest
 //   changed       keep a good copy, change the served file, and download it again
 //   missing       download a file the server does not have
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Security.Cryptography;
 using Curl.Api;

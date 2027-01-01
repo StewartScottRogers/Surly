@@ -6,8 +6,8 @@
 //   wrong-address  the app mails alert@ instead of alerts@
 //   seed           the test delivers through the alias itself, with no SMTP
 //   typo-target    the alerts@ alias names opps@, which has no mailbox
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

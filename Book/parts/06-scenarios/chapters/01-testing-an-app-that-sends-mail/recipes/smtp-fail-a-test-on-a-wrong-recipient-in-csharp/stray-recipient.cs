@@ -6,8 +6,8 @@
 //   own-domain     the app mails ann@example.com
 //   mixed          one mail to ann@example.com and carol@elsewhere.org
 //   no-domain      the app mails carol@elsewhere.org, and the server has no mail domain
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Net;
 using System.Net.Mail;

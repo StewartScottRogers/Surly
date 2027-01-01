@@ -1,8 +1,8 @@
 {
  "packages": {
-  "Surly.Surl.Api": "1.0.0",
-  "Surly.Curl.Api": "1.0.2",
-  "Surly.Libcurl": "1.0.2"
+  "Surly.Surl.Api": "1.0.1",
+  "Surly.Curl.Api": "1.0.3",
+  "Surly.Libcurl": "1.0.3"
  },
  "types": [
   {
@@ -14330,6 +14330,18 @@
      "name": "IsReadOnly",
      "signature": "bool IsReadOnly { get; init; }",
      "summary": "Whether the child is a file marked read-only; always `false` for a folder."
+    },
+    {
+     "kind": "property",
+     "name": "OwnerId",
+     "signature": "uint OwnerId { get; init; }",
+     "summary": "The child's owner ID, 0 until set."
+    },
+    {
+     "kind": "property",
+     "name": "GroupId",
+     "signature": "uint GroupId { get; init; }",
+     "summary": "The child's group ID, 0 until set."
     }
    ],
    "summary": "One child of a folder, as `SurlServerFiles.ListAsync` reads it.",
@@ -15639,6 +15651,10 @@
        "when": "None matched in time; the message says what was asked and how many events were recorded meanwhile."
       },
       {
+       "type": "ObjectDisposedException",
+       "when": "None recorded matches and none can come: the server stopped, before or during the wait."
+      },
+      {
        "type": "OperationCanceledException",
        "when": "`cancellationToken` was cancelled."
       }
@@ -15673,6 +15689,10 @@
        "when": "None matched in time; the message says what was asked and how many events were recorded meanwhile."
       },
       {
+       "type": "ObjectDisposedException",
+       "when": "None recorded matches and none can come: the server stopped, before or during the wait."
+      },
+      {
        "type": "OperationCanceledException",
        "when": "`cancellationToken` was cancelled."
       }
@@ -15682,7 +15702,7 @@
      "kind": "method",
      "name": "OnEvent",
      "signature": "IDisposable OnEvent(SurlEventQuery query, Func<SurlEvent, CancellationToken, ValueTask> callback)",
-     "summary": "Runs `callback` for each event `query` matches from now on, whether or not `SurlServerOptions.RecordExchanges` is on, until the registration is disposed or the server stops. The callback runs on its own subscription of the server's event stream, one event at a time and off the serving path, so it never blocks a server: a callback slower than the events loses the oldest, as any slow subscriber does. A callback that throws is published as a `HookFailedEvent` naming it (`h1`, `h2` ...) and runs again for the next event; exchange bytes never reach it.",
+     "summary": "Runs `callback` for each event `query` matches from now on, whether or not `SurlServerOptions.RecordExchanges` is on, until the registration is disposed or the server stops. The callback runs on its own subscription of the server's event stream, one event at a time and off the serving path, so it never blocks a server: a callback slower than the events loses the oldest, as any slow subscriber does. A callback that throws writes a warning to `SurlServerOptions.Log`, is listed in `SurlServer.CallbackFailures` and is published as a `HookFailedEvent` naming it (`h1`, `h2` ...), and runs again for the next event; exchange bytes never reach it. A throw on another callback's `HookFailedEvent` is logged and listed but not published.",
      "returns": "The registration; disposing it stops the callback being run.",
      "parameters": {
       "query": "Which events, as `SurlServer.FindEvents` takes it.",
@@ -16057,6 +16077,18 @@
     },
     {
      "kind": "property",
+     "name": "CallbackFailures",
+     "signature": "IReadOnlyList<HookFailedEvent> CallbackFailures { get; }",
+     "summary": "What `SurlServer.OnEvent` callbacks threw, oldest first, whether or not `SurlServerOptions.RecordExchanges` is on: a snapshot of the first 100, readable after the server stopped. A test asserts it is empty so that a failed assertion inside a callback fails the test. It holds what has thrown by the time it is read, so a test first waits for its callback's own work; a callback that ends after its registration was disposed or the server stopped is not listed."
+    },
+    {
+     "kind": "property",
+     "name": "CallbackFailureCount",
+     "signature": "long CallbackFailureCount { get; }",
+     "summary": "How many times `SurlServer.OnEvent` callbacks threw, past the 100 `SurlServer.CallbackFailures` keeps too."
+    },
+    {
+     "kind": "property",
      "name": "BoundUrls",
      "signature": "IReadOnlyList<Uri> BoundUrls { get; }",
      "summary": "Each listen URL in the order given, as the status line writes it, with port 0 replaced by the port bound (`http://127.0.0.1:49731/`)."
@@ -16138,6 +16170,12 @@
      "name": "SelfSignedCertificatePem",
      "signature": "string? SelfSignedCertificatePem { get; }",
      "summary": "The public certificate the server made for `SurlServerOptions.SelfSigned`, as PEM, so a test can trust exactly it and keep TLS verification on; the private key is never exposed. `null` when the server made none: `SurlServerOptions.SelfSigned` is off, a certificate file is served instead, or no listen URL needs TLS. Each server has its own certificate."
+    },
+    {
+     "kind": "property",
+     "name": "EchConfigListBase64",
+     "signature": "string? EchConfigListBase64 { get; }",
+     "summary": "The `ECHConfigList` the server's TLS listeners serve, in base64 as `curl --ech ecl:` takes it, at every log level. `null` when the server serves no ECH: neither `SurlServerOptions.EchKeyFiles` nor `SurlServerOptions.ThrowawayEchKeyPublicName` is given, or no listen URL needs TLS. It holds public keys only, never a private key."
     },
     {
      "kind": "property",
@@ -16475,6 +16513,88 @@
       {
        "type": "SurlSeedRefusedException",
        "when": "No file is there (`Absent`: nothing, a folder, or a hidden path)."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "SetOwnerAsync",
+     "signature": "Task SetOwnerAsync(string path, uint ownerId, uint groupId)",
+     "summary": "Sets the owner and group of the file or folder at `path`, so a test can give its client an owner to read: SFTP's `STAT` and listings and FTP's `LIST` report it. A record only, never an access check. The test's own change: it needs neither `--allow-uploads` nor write access to a share, and the fault plan is not consulted. Publishes a `StoreChangedEvent` with `StoreChange.OwnerChanged` each call, even when the entry already had that owner and group.",
+     "returns": "A task that completes once the owner is recorded.",
+     "remarks": "Both IDs are 0 until set. A snapshot carries them and a restore puts them back; a reset returns those of the configured state. `SurlFolderEntry.OwnerId` and `SurlFolderEntry.GroupId` show them in a listing.",
+     "parameters": {
+      "path": "The entry's request path, such as `/reports/a.txt`.",
+      "ownerId": "The owner's ID.",
+      "groupId": "The group's ID."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`path` is null."
+      },
+      {
+       "type": "ArgumentException",
+       "when": "`path` is one a request may not name, such as a relative path or one with a `..` segment."
+      },
+      {
+       "type": "SurlSeedRefusedException",
+       "when": "Nothing is there (`Absent`), or the store records no more owners (`NotPermitted`)."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "CreateLinkAsync",
+     "signature": "Task CreateLinkAsync(string path, string target)",
+     "summary": "Makes a peer link at `path` naming `target`, so a test can give its client one to read or follow: the record SFTP's `SYMLINK` makes, never a link on the host. The test's own change: it needs neither `--allow-uploads` nor write access to a share, and the fault plan is not consulted, but `SurlServerOptions.AllowPeerLinks` must be on. Publishes a `StoreChangedEvent` with `StoreChange.LinkCreated` and no exchange.",
+     "returns": "A task that completes once the link is made.",
+     "remarks": "The target is judged as text only, never looked up, so it may dangle; a relative one is read from the link's own folder. A snapshot carries links, a restore puts them back and a reset returns those of the configured state.",
+     "parameters": {
+      "path": "Where the link goes, as a request path such as `/reports/latest`.",
+      "target": "The request path it names, such as `/reports/a.txt`."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`path` or `target` is null."
+      },
+      {
+       "type": "ArgumentException",
+       "when": "`path` is one a request may not name, such as a relative path or one with a `..` segment."
+      },
+      {
+       "type": "SurlSeedRefusedException",
+       "when": "No link was made: peer links are off (`LinksOff`), the path is hidden or ends in `/` (`NotPermitted`), no folder holds it (`NoSuchDirectory`), something is there (`Exists`), the target is one a link may not have (`RefusedTarget`), or the store keeps no more links (`TooManyLinks`)."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "ReadLinkAsync",
+     "signature": "Task<string> ReadLinkAsync(string path, CancellationToken cancellationToken = default)",
+     "summary": "Reads the target of the peer link at `path`: the absolute request path the store kept, whether or not anything is there. Publishes nothing and asks no fault rule.",
+     "returns": "The target.",
+     "parameters": {
+      "path": "The link's path, as a request path.",
+      "cancellationToken": "Cancels the read."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`path` is null."
+      },
+      {
+       "type": "SurlNotFoundException",
+       "when": "No link is there; while peer links are off, none ever is."
+      },
+      {
+       "type": "SurlReadRefusedException",
+       "when": "The path is one a request may not name."
+      },
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
       }
      ]
     },
@@ -17452,6 +17572,20 @@
     },
     {
      "kind": "property",
+     "name": "AllowPeerLinks",
+     "signature": "bool AllowPeerLinks { get; set; }",
+     "default": "false",
+     "summary": "Turns on the content store's own links a peer makes (`--allow-peer-links`), kept as records and never as links on the host; off by default, and a start that turns it on warns in `SurlServerOptions.Log`. With `SurlServerOptions.AllowUploads` too, SFTP's `SYMLINK` makes a link; with this off it is answered `OP_UNSUPPORTED`."
+    },
+    {
+     "kind": "property",
+     "name": "HaproxyProtocol",
+     "signature": "bool HaproxyProtocol { get; set; }",
+     "default": "false",
+     "summary": "Reads a PROXY protocol header first on each connection and believes the client address it claims (`--haproxy-protocol`); off by default, and a start that turns it on warns in `SurlServerOptions.Log`. Every connection must then start with the header, and whoever can reach a listener can claim any address."
+    },
+    {
+     "kind": "property",
      "name": "ServeDotFiles",
      "signature": "bool ServeDotFiles { get; set; }",
      "default": "false",
@@ -17575,6 +17709,20 @@
      "signature": "string? CaCertificateFile { get; set; }",
      "default": "null",
      "summary": "The CA certificates client certificates are verified against (`--cacert`), or `null`, the default, for none."
+    },
+    {
+     "kind": "property",
+     "name": "EchKeyFiles",
+     "signature": "IList<string> EchKeyFiles { get; }",
+     "default": "empty",
+     "summary": "The Encrypted Client Hello key files in RFC 9934 PEM form (`--ech-key`), in order; none by default. The TLS listeners then serve ECH. A file that cannot serve refuses the start with `SurlExitCode.CertificateProblem`."
+    },
+    {
+     "kind": "property",
+     "name": "ThrowawayEchKeyPublicName",
+     "signature": "string? ThrowawayEchKeyPublicName { get; set; }",
+     "default": "null",
+     "summary": "The public name of a throwaway Encrypted Client Hello key made at start (`--throwaway-ech-key`), so a test needs no key file, or `null`, the default, for none. Not with `SurlServerOptions.EchKeyFiles`. `SurlServer.EchConfigListBase64` is what the client is given."
     },
     {
      "kind": "property",
@@ -18840,6 +18988,11 @@
     },
     {
      "kind": "method",
+     "name": "ObjectMetadataKeyAfterLinks",
+     "signature": "string? ObjectMetadataKeyAfterLinks(ContentPathMapping mapping, string? namedKey)"
+    },
+    {
+     "kind": "method",
      "name": "GetEntryKind",
      "signature": "ContentEntryKind GetEntryKind(ContentPathMapping mapping)"
     },
@@ -18890,6 +19043,11 @@
     },
     {
      "kind": "method",
+     "name": "DeleteFileAfterLinks",
+     "signature": "ContentChangeResult DeleteFileAfterLinks(ContentPathMapping mapping)"
+    },
+    {
+     "kind": "method",
      "name": "RenameEntry",
      "signature": "ContentChangeResult RenameEntry(ContentPathMapping source, ContentPathMapping destination)"
     },
@@ -18917,6 +19075,86 @@
      "kind": "method",
      "name": "RemoveEmptyDirectory",
      "signature": "ContentChangeResult RemoveEmptyDirectory(ContentPathMapping mapping)"
+    },
+    {
+     "kind": "method",
+     "name": "PermitsWrites",
+     "signature": "bool PermitsWrites(ContentPathMapping mapping)"
+    },
+    {
+     "kind": "method",
+     "name": "LoadAndPersistLinksAsync",
+     "signature": "Task LoadAndPersistLinksAsync(CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "method",
+     "name": "SaveUnsavedLinks",
+     "signature": "void SaveUnsavedLinks()"
+    },
+    {
+     "kind": "method",
+     "name": "CreateLink",
+     "signature": "ContentLinkResult CreateLink(ContentPathMapping mapping, ReadOnlySpan<byte> target)"
+    },
+    {
+     "kind": "method",
+     "name": "CreateLinkForTheTest",
+     "signature": "ContentLinkResult CreateLinkForTheTest(string requestPath, string target)"
+    },
+    {
+     "kind": "method",
+     "name": "RequestPathThroughPeerLinks",
+     "signature": "string RequestPathThroughPeerLinks(string requestPath, ContentCaller caller)"
+    },
+    {
+     "kind": "method",
+     "name": "ReadPeerLinkTarget",
+     "signature": "string? ReadPeerLinkTarget(ContentPathMapping mapping)"
+    },
+    {
+     "kind": "method",
+     "name": "ReadLinkForTheTest",
+     "signature": "string? ReadLinkForTheTest(string requestPath)"
+    },
+    {
+     "kind": "method",
+     "name": "GetPeerLinkStatus",
+     "signature": "ContentDirectoryEntry? GetPeerLinkStatus(ContentPathMapping mapping)"
+    },
+    {
+     "kind": "method",
+     "name": "ListPeerLinks",
+     "signature": "IReadOnlyList<ContentDirectoryEntry> ListPeerLinks(ContentPathMapping mapping, CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "method",
+     "name": "ListPeerLinksWhateverTheListingSwitchSays",
+     "signature": "IReadOnlyList<ContentDirectoryEntry> ListPeerLinksWhateverTheListingSwitchSays(ContentPathMapping mapping, CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "method",
+     "name": "DoPlacesOverlap",
+     "signature": "bool DoPlacesOverlap(ContentPathMapping source, bool followsSourceLink, ContentPathMapping destination)"
+    },
+    {
+     "kind": "method",
+     "name": "LoadAndPersistOwnersAsync",
+     "signature": "Task LoadAndPersistOwnersAsync(CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "method",
+     "name": "SaveUnsavedOwners",
+     "signature": "void SaveUnsavedOwners()"
+    },
+    {
+     "kind": "method",
+     "name": "SetOwner",
+     "signature": "ContentChangeResult SetOwner(ContentPathMapping mapping, uint ownerId, uint groupId)"
+    },
+    {
+     "kind": "method",
+     "name": "SetOwnerForTheTest",
+     "signature": "ContentChangeResult SetOwnerForTheTest(string requestPath, uint ownerId, uint groupId)"
     },
     {
      "kind": "method",
@@ -18959,9 +19197,44 @@
      "signature": "string ServedRoot { get; }"
     },
     {
+     "kind": "property",
+     "name": "LinkRecordsPath",
+     "signature": "string? LinkRecordsPath { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "LinkClock",
+     "signature": "TimeProvider LinkClock { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "OwnerRecordsPath",
+     "signature": "string? OwnerRecordsPath { get; }"
+    },
+    {
      "kind": "field",
      "name": "AbandonedUploadAge",
      "signature": "static readonly TimeSpan AbandonedUploadAge"
+    },
+    {
+     "kind": "field",
+     "name": "MalformedLinkRecordsReason",
+     "signature": "const string MalformedLinkRecordsReason = \"not a link record file\""
+    },
+    {
+     "kind": "field",
+     "name": "MaxPeerLinks",
+     "signature": "const int MaxPeerLinks = 10000"
+    },
+    {
+     "kind": "field",
+     "name": "MalformedOwnerRecordsReason",
+     "signature": "const string MalformedOwnerRecordsReason = \"not an owner record file\""
+    },
+    {
+     "kind": "field",
+     "name": "MaxOwnerRecords",
+     "signature": "const int MaxOwnerRecords = 100000"
     }
    ]
   },
@@ -19763,6 +20036,41 @@
   {
    "package": "Surly.Surl.Api",
    "namespace": "Surl.Protocol.Abstractions",
+   "name": "HookFailedEvent",
+   "fullName": "Surl.Protocol.Abstractions.HookFailedEvent",
+   "declaration": "sealed record HookFailedEvent : SurlEvent",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "method",
+     "name": "WriteMembers",
+     "signature": "void WriteMembers(ISurlEventMemberWriter writer)"
+    },
+    {
+     "kind": "constructor",
+     "name": "HookFailedEvent",
+     "signature": "HookFailedEvent(string HookId, HookFailure Failure, string Message)"
+    },
+    {
+     "kind": "property",
+     "name": "HookId",
+     "signature": "string HookId { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "Failure",
+     "signature": "HookFailure Failure { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "Message",
+     "signature": "string Message { get; init; }"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
    "name": "IProtocolServer",
    "fullName": "Surl.Protocol.Abstractions.IProtocolServer",
    "declaration": "interface IProtocolServer",
@@ -20062,6 +20370,16 @@
      "kind": "property",
      "name": "MadeWritable",
      "signature": "static StoreChangeName MadeWritable { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "OwnerChanged",
+     "signature": "static StoreChangeName OwnerChanged { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "LinkCreated",
+     "signature": "static StoreChangeName LinkCreated { get; }"
     },
     {
      "kind": "property",

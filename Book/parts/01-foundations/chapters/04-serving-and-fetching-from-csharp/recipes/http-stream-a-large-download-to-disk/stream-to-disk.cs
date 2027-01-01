@@ -4,8 +4,8 @@
 // Run: dotnet run stream-to-disk.cs [-- buffer]
 //   (no argument) stream the body to a file, a buffer at a time
 //   buffer        read the whole body into memory first, then write it
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Security.Cryptography;
 using Curl.Api;

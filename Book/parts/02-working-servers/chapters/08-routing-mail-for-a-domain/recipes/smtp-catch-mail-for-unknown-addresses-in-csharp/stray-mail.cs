@@ -10,8 +10,8 @@
 //   envelope-only  a message to jo@example.com whose To header names ann
 //   outside        one address outside every mail domain
 //   twice          two catch-alls for one domain
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Collections.Concurrent;
 using System.Text;

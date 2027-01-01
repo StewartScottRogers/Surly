@@ -2,8 +2,8 @@
 // Hosts a Kafka broker that compresses the batches it serves, using Surl.Api, consumes them with Curl.Api, and looks in
 // the server's record of the exchange for the codec's own mark.
 // Run: dotnet run program.cs -- <codec>   (codec: gzip, snappy, lz4, zstd, none, or a word surl does not know)
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

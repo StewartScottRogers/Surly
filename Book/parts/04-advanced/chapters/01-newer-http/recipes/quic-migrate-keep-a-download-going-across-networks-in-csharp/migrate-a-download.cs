@@ -9,8 +9,8 @@
 //   tcp           quic-migrate with no version option, so the request goes over TCP
 //   refused       quic-migrate with Http3Only against a server that has no HTTP/3 listener
 //   misspelt      the option named quic-migrat, which Curl.Api refuses as unknown
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Codes;

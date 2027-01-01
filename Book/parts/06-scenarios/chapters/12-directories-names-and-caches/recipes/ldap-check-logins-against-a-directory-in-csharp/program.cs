@@ -8,8 +8,8 @@
 //   unknown-login    carol, whom the directory does not hold
 //   no-login         a request with no login
 //   events    what each server recorded about alice's login
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Surl.Api;

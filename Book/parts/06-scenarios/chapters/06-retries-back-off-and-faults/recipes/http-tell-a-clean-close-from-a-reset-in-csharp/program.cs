@@ -5,8 +5,8 @@
 // Run: dotnet run program.cs -- <case>
 //   graceful  the cut closes the connection cleanly (the default)
 //   reset     the cut resets the connection
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;

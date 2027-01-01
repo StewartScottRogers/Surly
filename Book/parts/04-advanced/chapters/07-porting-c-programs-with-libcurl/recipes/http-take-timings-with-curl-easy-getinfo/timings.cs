@@ -2,7 +2,7 @@
 // timings.c, which fetches each URL on one easy handle and reports libcurl's timers for it,
 // ported call for call to C# with Libcurl. Each line names the C call it stands for.
 // Run: dotnet run timings.cs -- <url>...
-#:package Surly.Libcurl@1.0.2
+#:package Surly.Libcurl@1.0.3
 
 using System.Globalization;
 using Curl.Api.Callbacks;

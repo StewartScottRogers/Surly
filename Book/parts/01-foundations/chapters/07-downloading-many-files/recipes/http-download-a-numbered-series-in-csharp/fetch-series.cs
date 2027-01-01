@@ -2,8 +2,8 @@
 // Downloads report-1.csv to report-N.csv in turn with one shared CurlClient, saves each one
 // that is there into reports/, and reports the numbers that were 404.
 // Run: dotnet run fetch-series.cs [-- last]   (the series ends at 12 by default)
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using System.Text;
