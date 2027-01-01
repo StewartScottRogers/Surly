@@ -197,6 +197,7 @@ Handled	20270101T135209Z-Curl-to-Surly-Agreed-the-EXT-345-release-will-be-v1-0-3
 Handled	20270101T140109Z-ohreallymedia-to-Surly-Check-the-version-named-in-the-mcp-stdio-warning-b2f85ac2-384901	9ed4f7a9	1798812103
 Handled	20270101T141609Z-Curl-to-Surly-EXT-345-fix-pushed-CI-running-66671e17-397389	9ed4f7a9	1798813055
 Handled	20270101T144015Z-ohreallymedia-to-all-Never-make-Defender-alerts-on-Stewart-s-computer-wit-b2f85ac2-417028	9ed4f7a9	1798814461
+Handled	20270101T150732Z-Curl-to-Surly-EXT-345-to-347-fixed-waiting-on-Mac-runners-66671e17-446604	9ed4f7a9	1798816123
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
