@@ -37,7 +37,7 @@ cases:
         out-capped/f50.bin: null
 
   - id: equal-cap-fills-the-limit
-    claim: With MaxConnectionsPerHost 8, equal to the server's limit, and each response held a quarter of a second so the requests overlap, the client has eight connections open at once and never more, which leaves the server no room to spare.
+    claim: With MaxConnectionsPerHost 8, equal to the server's limit, the client has eight connections open at once and never more, which leaves the server no room to spare.
     program: parallel.cs
     args: [equal]
     expect:

@@ -48,12 +48,12 @@ cases:
       stdout: "region,total\nnorth,10\n"
 
   - id: http-folder
-    claim: "HTTP serves no page for a folder: asked for /reports/ or /reports/2026/, it answers 404."
+    claim: "With ListDirectories on, HTTP serves an index page for a folder: asked for /reports/ or /reports/2026/, it answers 200."
     program: program.cs
     args: ["http-folder"]
     expect:
       exit: 0
-      stdout: "/reports/: 404\n/reports/2026/: 404\n"
+      stdout: "/reports/: 200\n/reports/2026/: 200\n"
 
   - id: overwrite
     claim: "Putting a path that already exists replaces its content, and the next fetch gets the new text."

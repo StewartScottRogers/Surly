@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Calls a gRPC method by its field numbers, as a .proto file gives them, and by reflection, with Surl.Api,
 // Curl.Api and the framework's HttpClient, in one process. Run: dotnet run program.cs
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Buffers.Binary;
 using System.Net;

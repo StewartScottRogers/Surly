@@ -9,8 +9,8 @@
 //   no-filter              the same send to a server with no --topic filter
 //   queue-is-not-a-topic   send to a /queue/ destination
 //   stomp-subscriber       subscribe over STOMP to a topic whose message is kept
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using System.Text;

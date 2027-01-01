@@ -6,8 +6,8 @@
 //   no-restore     the same, with no restore before the next test
 //   reset          ResetAsync in place of RestoreAsync
 //   twice          two tests add zones, each followed by a restore of the one snapshot
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text.RegularExpressions;
 using Curl.Api;

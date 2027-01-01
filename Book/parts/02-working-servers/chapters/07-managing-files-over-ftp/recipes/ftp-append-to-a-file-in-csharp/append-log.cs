@@ -8,8 +8,8 @@
 //   uploads-off   a server that accepts no uploads
 //   too-big       a server whose size limit the appended file would pass
 //   no-login      a server that accepts no anonymous login
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

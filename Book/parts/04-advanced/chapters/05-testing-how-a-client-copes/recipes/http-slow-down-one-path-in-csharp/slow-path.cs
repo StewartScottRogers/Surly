@@ -3,8 +3,8 @@
 // slow path and a fast one at once with Curl.Api. Run: dotnet run slow-path.cs -- [seconds] [path]
 //   seconds   the client's limit on each transfer (2 if not given; 0 for none)
 //   path      the second path, fetched beside /slow/report.txt (/hello.txt if not given)
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using Curl.Api;

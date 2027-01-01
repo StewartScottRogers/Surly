@@ -18,8 +18,8 @@
 //   no-mailbox     an alias whose target is no mailbox
 //   outside        an alias whose target is outside the domain
 //   catch-all      an alias with a mistyped target, in a domain whose catch-all is Bob
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Collections.Concurrent;
 using System.Text;

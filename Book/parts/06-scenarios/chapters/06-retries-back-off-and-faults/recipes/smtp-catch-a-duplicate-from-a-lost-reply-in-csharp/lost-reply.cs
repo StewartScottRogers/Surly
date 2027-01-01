@@ -7,8 +7,8 @@
 //   tries        the same, then what the server sent from its 354 on in each try, and its deliveries
 //   no-retry     the sender without a retry
 //   cut-before   the cut one byte sooner, at the end of the 354
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

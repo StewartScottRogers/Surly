@@ -2,8 +2,8 @@
 // A Memcached server with TLS and one account inside the test, and a client that logs in to it.
 // Run: dotnet run program.cs -- <user> <password> [untrusted]
 //   "none" as the user sends no login; "untrusted" leaves the certificate untrusted.
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

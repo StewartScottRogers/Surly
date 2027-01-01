@@ -2,8 +2,8 @@
 // Lists and makes SFTP folders with Surl.Api and Curl.Api, in one process: a server that lists
 // and takes folders, one that lists only, and one that does neither.
 // Run: dotnet run program.cs
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

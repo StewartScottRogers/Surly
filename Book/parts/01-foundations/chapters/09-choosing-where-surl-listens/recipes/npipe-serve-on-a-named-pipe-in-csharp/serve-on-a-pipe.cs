@@ -7,8 +7,8 @@
 //   no-port       fetch the listen URL over TCP, without the pipe
 //   side-by-side  start two servers at once and compare their pipes
 //   named         ask for a name that another server has already
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.IO.Pipes;
 using System.Net;

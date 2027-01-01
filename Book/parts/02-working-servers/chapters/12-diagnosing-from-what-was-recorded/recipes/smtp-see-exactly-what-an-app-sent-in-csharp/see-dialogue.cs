@@ -9,8 +9,8 @@
 //   log            the same failure, then the login lines of the server's verbose log
 //   stored         the same failure, then the top of the copy the server stored
 //   fixed          the app names Ann; the test passes
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

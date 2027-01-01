@@ -17,6 +17,7 @@ fixtures:
   site/hello.txt: "hello from surl\n"
   locked/hello.txt: "hello from surl\n"
   secure/hello.txt: "hello from surl\n"
+  piped/hello.txt: "hello from surl\n"
   echo.json: '{"name":"echo","arguments":{"text":"hello from curl"}}'
   read.json: '{"name":"read_file","arguments":{"path":"hello.txt"}}'
   missing.json: '{"name":"read_file","arguments":{"path":"missing.txt"}}'
@@ -130,7 +131,7 @@ cases:
 
   - id: over-stdio
     claim: An mcp+stdio URL makes curl start surl itself, with the arguments in its query, and call the tool over surl's standard input and output; surl's log goes to standard error.
-    run: curl -d @read.json "mcp+stdio://localhost/surl?--directory&site&mcp+stdio:"
+    run: curl -d @read.json "mcp+stdio://localhost/surl?--directory&piped&mcp+stdio:"
     expect:
       exit: 0
       stdout: "hello from surl\n\n"

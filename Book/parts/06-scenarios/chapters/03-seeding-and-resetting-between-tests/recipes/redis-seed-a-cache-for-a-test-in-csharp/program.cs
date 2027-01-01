@@ -6,8 +6,8 @@
 //   miss-now         force the miss with DEL and refill the copy, with no waiting
 //   origin           the origin's statuses
 //   no-plaintext     log in without AllowPlaintextAuthentication
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

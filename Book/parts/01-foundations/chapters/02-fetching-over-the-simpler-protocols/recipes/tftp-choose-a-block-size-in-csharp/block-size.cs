@@ -8,8 +8,8 @@
 //   range         block sizes of 70000, 4 and -1, out of range three ways
 //   none          NoOptions: no options in the request
 //   missing       a file the server does not have
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using System.Security.Cryptography;

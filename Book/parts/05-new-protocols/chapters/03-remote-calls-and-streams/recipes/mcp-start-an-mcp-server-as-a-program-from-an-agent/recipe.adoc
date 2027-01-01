@@ -17,8 +17,6 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-WARNING: In `curl` v1.0.2 and earlier, an `mcp+stdio` URL can run a program of that name from the current folder instead of the one on the `PATH`. Run it only from a folder whose contents you trust.
-
 The Model Context Protocol (MCP) has a stdio transport: the client starts the server as a program and exchanges JavaScript Object Notation Remote Procedure Call (JSON-RPC) messages with it, one per line, over its standard input and output (<<mcp-spec>>). An agent's client configures such a server as a command and its arguments. Here the command is `surl` and the arguments are `--directory site mcp+stdio:`; `mcp+stdio:` is the listen URL that makes `surl` serve that one session on its own pipes instead of on a port (<<surl-readme>>). The program does it with the official MCP software development kit (SDK): `StdioClientTransport` starts the command found on the `PATH` in the working directory, and `McpClient.CreateAsync` opens the session, whose server information names `surl`. No `surl-mcp` is involved: `surl` is the agent's server here, not a program the agent drives.
 
 `surl` offers two tools by default. `read_file` returns a file from the served directory by its path there, as one text item. `echo` returns the text it is given, unchanged, which is a quick way for an agent to check that the session works. A file that is not there is still an answer: a tool result marked `isError`, with the text `no such file or folder`, which the agent reads as it reads any result.

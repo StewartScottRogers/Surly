@@ -7,8 +7,8 @@
 //   slow       refuse two logins; retry up to 3 times, 2 s apart
 //   strict     no rule, but the server was not told to check a password sent in clear
 // A second argument, such as "retries", prints only the lines that start with it.
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

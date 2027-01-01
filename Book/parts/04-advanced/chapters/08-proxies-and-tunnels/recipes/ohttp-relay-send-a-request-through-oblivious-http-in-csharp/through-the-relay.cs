@@ -13,8 +13,8 @@
 //   not-keys         give a keys file that holds no key configuration
 //   no-keys-file     give a keys file that does not exist
 //   head             send a HEAD request
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using System.Net;

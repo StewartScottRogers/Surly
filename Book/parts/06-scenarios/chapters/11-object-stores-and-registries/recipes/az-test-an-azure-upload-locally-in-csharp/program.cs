@@ -10,8 +10,8 @@
 //   uploads-off, uploads-off-reads   a server with uploads off: a put, then a get
 //   plaintext-auth   a server without AllowPlaintextAuthentication
 //   no-certificate   a server without --az-plaintext
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Security.Cryptography;
 using System.Text;

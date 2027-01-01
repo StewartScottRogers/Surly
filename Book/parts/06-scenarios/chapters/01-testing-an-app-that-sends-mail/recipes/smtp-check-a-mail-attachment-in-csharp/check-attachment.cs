@@ -7,8 +7,8 @@
 //   old-report     the app attaches last week's report
 //   no-attachment  the app forgets the attachment
 //   no-plaintext   the server keeps its default, no password in clear without TLS
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Net;
 using System.Net.Mail;

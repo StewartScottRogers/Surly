@@ -4,8 +4,8 @@
 // Run: dotnet run full-mailbox.cs [-- zero]
 //   (no argument)  fill the mailbox, send again, then find what frees room
 //   zero           start a server whose quota is 0
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

@@ -11,8 +11,8 @@
 //   both           one send to Bo in both domains
 //   right-password an IMAP login as ann@two.test with its own password
 //   anonymous      with AllowAnonymous, a send with no login to ann@three.test
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Collections.Concurrent;
 using System.Diagnostics;

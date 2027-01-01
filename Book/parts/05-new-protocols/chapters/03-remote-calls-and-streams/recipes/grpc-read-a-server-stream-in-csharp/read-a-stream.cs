@@ -6,8 +6,8 @@
 //   limit       a count above 1000
 //   arrival     each reply held back 300 ms, read for one second
 //   part-way    a stream that ends in a status after its replies
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

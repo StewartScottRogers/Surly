@@ -45,12 +45,12 @@ cases:
         site/reports/b.txt: "bravo\n"
         site/reports/c.txt: "charlie\n"
 
-  - id: http-does-not-list
-    claim: The http listen URL does not list the folder; a GET of /reports/ is answered 404 Not Found, which is why the listing is asked over ws.
+  - id: http-lists-as-a-page
+    claim: With --list-directories, a GET of /reports/ on the http listen URL is answered 200, with an HTML index page; the plain list of names is asked over ws.
     run: curl -s -o {{null}} -w "%{http_code}" http://127.0.0.1:{{port}}/reports/
     expect:
       exit: 0
-      stdout: "404"
+      stdout: "200"
 
   - id: again-replaces
     claim: Running the same upload again replaces each file, answered 204 No Content three times.

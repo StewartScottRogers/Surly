@@ -7,8 +7,8 @@
 //   aligned   the old client told to send what the new one does by default
 //   stored    what each server holds after the upload
 //   refused   the same run against servers that allow no anonymous upload
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

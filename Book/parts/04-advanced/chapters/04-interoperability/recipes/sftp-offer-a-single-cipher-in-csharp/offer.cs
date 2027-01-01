@@ -2,8 +2,8 @@
 // A C# file-based app: `dotnet run offer.cs -- SCENARIO`. The keys come from setup: in recipe.yml:
 // host_key and client_key, each with a .pub half.
 //   narrowed (the default), file, other-cipher, other-mac, default-offer, default-macs, two, unknown-cipher, unknown-mac, weak-cipher, weak-allowed
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Buffers.Binary;
 using System.Text;

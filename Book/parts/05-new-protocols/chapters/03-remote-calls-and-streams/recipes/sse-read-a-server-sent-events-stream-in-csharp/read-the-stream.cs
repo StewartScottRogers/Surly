@@ -5,8 +5,8 @@
 // to compare. The stream ends in half an event, which surl refuses to serve, so it comes from a stand-in the test hosts in process; one test shows event text Surl.Api serves as a file.
 // Run: dotnet run read-the-stream.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Collections.Concurrent;
 using System.Diagnostics;

@@ -7,8 +7,8 @@
 //   host           the client connects to the other listener with a Host naming the app listener
 //   ftp            the client fetches over the FTP listener
 //   no-anonymous   the same FTP fetch on a server without AllowAnonymous
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

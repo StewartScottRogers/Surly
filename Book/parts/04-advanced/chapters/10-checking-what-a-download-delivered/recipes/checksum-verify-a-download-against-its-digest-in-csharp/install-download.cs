@@ -9,8 +9,8 @@
 //   no-algorithm  give a digest without its algorithm
 //   missing       download a file the server does not have; the 404 page is not hashed
 //   missing-unchecked  request the same missing file with no checksum option
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using Curl.Api;
 using Curl.Api.Errors;

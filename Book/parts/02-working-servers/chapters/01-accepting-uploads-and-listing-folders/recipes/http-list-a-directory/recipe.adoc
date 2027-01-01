@@ -19,9 +19,9 @@ Stop `surl` with `kill %1`.
 
 ==== Discussion
 
-The Hypertext Transfer Protocol (HTTP) server in `surl` never lists a folder. A request for a folder is answered `404 Not Found`, with `--list-directories` or without it, the same answer a missing path gets: its body is the one line `404 Not Found`, and no listing. HTTP has no listing of its own (<<rfc9110>>): the index pages other web servers make up are a convention, and `surl` does not make one.
+HTTP has no listing of its own (<<rfc9110>>): the index pages web servers make up are a convention. Without `--list-directories`, the Hypertext Transfer Protocol (HTTP) server in `surl` answers a folder `404 Not Found`, the same answer a missing path gets. With it, a folder's address is answered with a Hypertext Markup Language (HTML) index page, one link a name, which suits a browser; a script would have to take the names out of the markup.
 
-The listing comes from the WebSocket server instead. `ws://127.0.0.1:8081/` is a second listen URL on the same `surl` command, so both listeners serve the one directory. `curl` upgrades its request to a WebSocket (<<rfc6455>>), and `surl` answers a file's path with the file's bytes and a folder's path with the listing, each as one message, then closes. `curl` writes the message to standard output and exits `0`.
+For names alone, ask the WebSocket server. `ws://127.0.0.1:8081/` is a second listen URL on the same `surl` command, so both listeners serve the one directory. `curl` upgrades its request to a WebSocket (<<rfc6455>>), and `surl` answers a file's path with the file's bytes and a folder's path with the listing, each as one message, then closes. `curl` writes the message to standard output and exits `0`.
 
 The listing is one name a line, files and folders together, a folder's name ending in `/`. Names that begin with a dot are left out, so neither `.hidden` nor `surl`{apos}s own `.surl` folder appears. A subfolder is listed the same way, with or without the trailing slash.
 

@@ -7,8 +7,8 @@
 //   plain          the client insists on PLAIN (LoginOptions AUTH=PLAIN)
 //   raw            a client that sends AUTH PLAIN and AUTH LOGIN whatever the server offers
 //   loose          AUTH=PLAIN against a server with AllowPlaintextAuthentication
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Net.Sockets;
 using System.Text;

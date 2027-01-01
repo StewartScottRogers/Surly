@@ -5,8 +5,8 @@
 //   (no argument)  the app mails a link to the page it published
 //   wrong-token    the app's link names a token it never published
 //   no-link        the app's mail has no link in it
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Security.Cryptography;
 using System.Text;

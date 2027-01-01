@@ -6,8 +6,8 @@
 //   malformed         a datagram that is not syslog
 //   nothing-logged    a topic no message has reached
 //   unknown-severity  a severity that does not exist
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Net.Sockets;
 using System.Text;

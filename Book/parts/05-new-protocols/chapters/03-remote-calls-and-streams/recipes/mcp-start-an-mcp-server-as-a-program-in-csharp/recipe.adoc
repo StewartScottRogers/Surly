@@ -17,8 +17,6 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-WARNING: In `curl` v1.0.2 and earlier, an `mcp+stdio` URL can run a program of that name from the current folder instead of the one on the `PATH`. Run it only from a folder whose contents you trust.
-
 The Model Context Protocol (MCP) stdio transport is a child process and two pipes: the client writes JavaScript Object Notation Remote Procedure Call (JSON-RPC) messages to the server's standard input, one per line, and reads one answer per request from its standard output (<<mcp-spec>>). `surl mcp+stdio:` is such a server. It names no host or port and serves the one session on its own pipes (<<surl-readme>>).
 
 `Curl.Api` is the client. A `CurlRequest` for `mcp+stdio://localhost/surl?--directory&site&mcp+stdio:` makes `CurlClient` start `surl`, found on the `PATH`, with the query's items, split at `&`, as its arguments, so it runs `surl --directory site mcp+stdio:` (<<curl-protocols>>, <<curl-readme>>). It opens the session, sends the request's `Body` as the `tools/call`, here `read_file` and the path, and the `CurlResponse` body is each content item the tool returns on a line of its own: the file's own newline and the one added make two. Then it closes `surl`{apos}s input, which is how an MCP client stops the server. With no `Body`, the same request answers the tool list instead, one line per tool: name, tab, description. `surl`{apos}s log, `Listening on mcp+stdio:`, comes through on the program's standard error; standard output belongs to MCP alone.

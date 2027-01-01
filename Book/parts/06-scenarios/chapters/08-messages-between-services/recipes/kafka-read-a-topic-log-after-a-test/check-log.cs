@@ -11,8 +11,8 @@
 //   wrong-value   the service writes the wrong status; the test fails and names the offset
 //   past-the-end  a read from an offset past the end
 //   no-topic      a read of a topic nobody wrote to
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

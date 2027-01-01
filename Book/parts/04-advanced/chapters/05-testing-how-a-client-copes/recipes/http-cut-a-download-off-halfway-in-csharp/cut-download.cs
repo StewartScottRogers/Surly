@@ -5,8 +5,8 @@
 //   resume   download, get cut off, resume with a Range request (the default)
 //   restart  download three times from the start, as a client that does not resume would
 //   short    a short file through the same rule
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Security.Cryptography;
 using System.Text;

@@ -8,8 +8,8 @@
 //   overwrite   the same path uploaded twice
 //   test-put    a file the test puts itself
 //   dispose     an upload after the callback is disposed
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Collections.Concurrent;
 using System.Text;

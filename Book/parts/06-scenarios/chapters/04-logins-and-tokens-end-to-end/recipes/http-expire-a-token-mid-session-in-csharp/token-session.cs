@@ -8,8 +8,8 @@
 //   broken         a fault answers every API call 401, even after a new login
 //   guess          the client starts with a stale token and a wrong password
 //   endpoint       what the token endpoint answers, and a call with no token
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using System.Text.Json;

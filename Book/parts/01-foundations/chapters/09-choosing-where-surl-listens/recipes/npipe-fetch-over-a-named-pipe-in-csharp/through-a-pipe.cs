@@ -9,8 +9,8 @@
 //   bare-name           give the pipe's name without \\.\pipe\
 //   not-with-unix       give a pipe and UnixSocketPath together
 //   tls                 fetch an https URL through the pipe
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.IO.Pipes;
 using System.Net;

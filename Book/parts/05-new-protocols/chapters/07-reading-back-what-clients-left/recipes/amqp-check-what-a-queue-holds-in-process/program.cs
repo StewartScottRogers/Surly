@@ -6,8 +6,8 @@
 //   taken          a worker takes one job over AMQP; the browse finds the other two
 //   wrong-queue    the app queues to a name the server does not have
 //   no-anonymous   the server keeps its default and refuses the app, which has no login
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Text;
 using Curl.Api;

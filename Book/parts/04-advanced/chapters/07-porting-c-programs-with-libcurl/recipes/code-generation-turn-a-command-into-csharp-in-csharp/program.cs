@@ -5,8 +5,8 @@
 //   (no argument) a GET: Curl.Api fetches the file and writes get.cs; the generated program fetches it again
 //   post          a POST with a header and a body: both get the server's answer
 //   standard-output  --csharp with - (standard output) is refused
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using System.Text.RegularExpressions;

@@ -8,8 +8,8 @@
 //   missing    a file the server does not have
 //   dot        a dot file the server holds
 //   commands   the control connection's commands, as the server recorded them
-#:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.2
+#:package Surly.Surl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.3
 
 using System.Diagnostics;
 using System.Text;
