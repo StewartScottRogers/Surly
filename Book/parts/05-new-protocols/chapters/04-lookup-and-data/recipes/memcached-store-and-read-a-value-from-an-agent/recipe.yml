@@ -52,3 +52,12 @@ cases:
     expect:
       exit: 1
       stdout-matches: '\Aset_item with plain text: tool error, argument ''(?:key|value)'' must be a base64 string\r?\n\Z'
+
+  - id: a-plain-word-passes-as-base64
+    claim: The plain word greeting is valid base64, so set_item takes it without an error and stores the 6 bytes it decodes to, not the 8 letters; the key greeting is then not there.
+    program: program.cs
+    args: [plain-word]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "set_item with a plain word: done\nread_item with the same word: 6 bytes\nread_item greeting: tool error, memcached: read_item was refused: No such key.\n"

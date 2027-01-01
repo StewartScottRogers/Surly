@@ -29,6 +29,8 @@ The certificate signed itself, so nothing on the machine trusts it, and `curl` e
 
 In Memcached{apos}s text protocol a login looks like storing a value (<<memcached-protocol>>). So `curl` first asks whether the server wants a login at all, and sends the password only if it does. A cache with no login would store the password for everyone to read.
 
+To watch that happen, run a second cache that anyone may use, with `--allow-anonymous` in place of `--user`. `-v` and `--log-file` make `surl` write each exchange to a file, where `<` marks what arrived. There `curl` asks for the version first, then stores the value, and no login arrives. `surl` writes a password as `{asterisk}{asterisk}{asterisk}{asterisk}`, so look for the login line, not the password.
+
 A wrong password and an unknown user get the same answer, so a stranger cannot learn which names exist. A `get` with no login gets another: `CLIENT_ERROR unauthenticated`. All three exit `67`.
 
 A `set` with no login fails differently: exit `8`, `CLIENT_ERROR bad authentication token format`.

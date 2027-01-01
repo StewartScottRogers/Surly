@@ -23,7 +23,7 @@ Each message is published on a topic named for its facility and severity, such a
 
 Syslog has no reply, so a sender does not know when its message has arrived, and neither does the test. The program therefore reads until the number of messages it expects is there, and gives up after ten seconds. A topic nothing has reached yet has no log, which is a `SurlNotFoundException`.
 
-Two datagrams may also overtake one another. The program waits for the first message before it sends the second, so that their order is certain.
+Two datagrams may also overtake one another (<<rfc5426>>). The program waits for the first message before it sends the second, so that their order is certain.
 
 `CurlClient` plays the program that logs. The body of the `CurlRequest` is the text, and the URL{apos}s query sets the facility, the severity and the rest (<<curl-readme>>, <<rfc5424>>). A severity that does not exist is a `CurlException` with code `3`.
 
@@ -38,4 +38,4 @@ include::.generated/claims.adoc[]
 * <<syslog-check-what-a-program-logs>> for the same on the console, with an MQTT reader.
 * <<syslog-check-what-a-program-logs-from-an-agent>> for the same from an agent.
 * <<syslogs-collect-messages-over-tls-in-csharp>> for syslog over TLS.
-* <<rfc5424>>, <<rfc3164>>, <<surl-readme>>, <<curl-readme>>.
+* <<rfc5424>>, <<rfc5426>>, <<rfc3164>>, <<surl-readme>>, <<curl-readme>>.
