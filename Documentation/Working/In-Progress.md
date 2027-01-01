@@ -12,6 +12,10 @@ Since 2026-12-31 the book stands on Surl v1.0.0 and Curl v1.0.2: all 1,264 recip
 3. Known: `segments-download-a-file-in-parallel-ranges-in-csharp` hung once on macOS (run 52435379038, `Flaky-Recipes.md`).
 4. Stewart: the International Standard Book Number and the copyright registration (ADR-0003). The papers are in `Documentation/Planning/Publishing/`; first decide the "Oh Really Media" name (`Trademark-Search.md`).
 
+## Compatibility standard (Stewart, 2027-01-01)
+
+Our one tool that plugs into a host is the session-start hook, `.claude/hooks/pull-at-start.sh` (the `message` skill and the troubleshooter agent are text). To meet `Standards/Compatibility.md` in ohreallymedia it needs: a tiny front door that answers politely when the script cannot run, and says how to turn it off; a switch outside Claude Code that turns it off; off after three failures; a time limit on each git call, not only the fetch and the hook's 60 seconds; a record of the Claude Code versions it was tested on; and fault tests (no git, no bash, garbage reply, hang) once AgentJig.Claude's test kit exists. Start scripts are not to be changed yet.
+
 ## Not planned
 
 Not planned as recipes: Kerberos `--keytab`, DANE that passes, GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI, and a Kafka login with a token (Surl does not offer it, Surl ADR-0105).

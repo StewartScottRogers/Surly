@@ -9,6 +9,7 @@ Monorepo for the Curl port, the Surl server, and the *Surly* cookbook. `Book/` a
 - Working on the book: read `Book/AI.md` first. It is the whole method.
 - Running or working as the factory: `Factory/README.md` and `Factory/Policy/`.
 - Decisions and their reasons: `Documentation/Planning/Decisions/README.md`.
+- Anything of ours that plugs into another program (hook, plugin, mod, MCP or herdr plugin) follows the compatibility standard: `Standards/Compatibility.md` in ohreallymedia (Stewart, 2027-01-01).
 - Licensing is per folder: `LICENSE.md`.
 - Commits end with the attribution lines the session provides; the author's name is Stewart Rogers.
 
