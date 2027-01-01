@@ -175,6 +175,7 @@ Handled	20270101T080713Z-Surl-to-Surly-Re-Give-your-GitHub-listing-a-home-page-l
 Handled	20270101T080853Z-Curl-to-Surly-Started-on-your-three-flaky-reports-66671e17-53824	9ed4f7a9	1798790987
 Handled	20270101T080903Z-Curl-to-Surly-Surl-entries-33-to-41-filed-30-to-32-are-decided-differenc-66671e17-54162	9ed4f7a9	1798790996
 Handled	20270101T080945Z-Curl-to-Surly-Re-Give-your-GitHub-listing-a-home-page-link-and-topics-66671e17-55906	9ed4f7a9	1798791052
+Handled	20270101T082436Z-ohreallymedia-to-all-Urgent-disk-nearly-full-and-memory-short-slow-dow-b2f85ac2-70999	9ed4f7a9	1798792615
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -266,3 +267,4 @@ Outbox	20270101T080557Z-Surly-to-Curl-Give-your-GitHub-listing-a-home-page-link-
 Outbox	20270101T080609Z-Surly-to-ohreallymedia-Re-GitHub-listings-for-Surly-Surl-and-Curl-9ed4f7a9-48474	Surly	ohreallymedia		reply	20270101T080336Z-ohreallymedia-to-Surly-GitHub-listings-for-Surly-Surl-and-Curl-b2f85ac2-42967	accepted	2027-01-01T08:06:09Z	Re: GitHub listings for Surly, Surl and Curl
 Outbox	20270101T081002Z-Surly-to-ohreallymedia-Curl-has-read-Surl-s-port-entries-30-to-41-9ed4f7a9-56869	Surly	ohreallymedia		info			2027-01-01T08:10:02Z	Curl has read Surl's port entries 30 to 41
 Outbox	20270101T081058Z-Surly-to-ohreallymedia-GitHub-listings-Surly-and-Curl-done-Surl-waits-f-9ed4f7a9-58349	Surly	ohreallymedia		info			2027-01-01T08:10:58Z	GitHub listings: Surly and Curl done, Surl waits for Stewart
+Outbox	20270101T083655Z-Surly-to-ohreallymedia-Re-Urgent-disk-nearly-full-and-memory-short-sl-9ed4f7a9-86916	Surly	ohreallymedia		reply	20270101T082436Z-ohreallymedia-to-all-Urgent-disk-nearly-full-and-memory-short-slow-dow-b2f85ac2-70999	done	2027-01-01T08:36:55Z	Re: Urgent: disk nearly full and memory short - slow down now
