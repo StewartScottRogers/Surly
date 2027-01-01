@@ -172,9 +172,9 @@ Re-check markers with `docker images` whenever this file is updated.
 | dns | Ready | 🟢 `coredns/coredns:1.15.0`; 🟢 `klutchell/unbound:1.26.2`; 🟢 `powerdns/dnsdist-20:2.0.11`; 🟢 `adguard/dnsproxy:v0.86.0`; client 🟢 `cznic/knot:v3.6.2` | `coredns`, `unbound`, `dnsdist`, `dns-review` | **DNS over QUIC now has two servers** (dnsdist, dnsproxy), plus DoH3. dnsdist's DoH is HTTP/2 only (505 for HTTP/1.1) and its backend must be an IP; dnsproxy needs `--entrypoint /opt/dnsproxy/dnsproxy`. `kdig +quic/+tls` is the DoQ/DoT client. 🟢 `technitium/dns-server:15.6.2` (`docker/technitium`, `setup.sh`): DoT, DoQ, DoH over HTTP/1.1 and HTTPS in one server; DoQ from the host needs `--network host`; DoH3 enabled but untested. |
 | gs | Ready (limits) | 🟢 `fsouza/fake-gcs-server:1.56.1`; 🟢 `floci/floci-gcp:0.13.0` | — | fake-gcs: JSON API. floci-gcp: **XML API PUT/GET/list/DELETE** (path style; create the bucket via JSON). Neither checks GOOG4-HMAC signatures. |
 | grpc / grpcs | Ready | 🟢 `ghcr.io/stefanprodan/podinfo:6.17.0` + client 🟢 `fullstorydev/grpcurl:v1.9.3-alpine` | `podinfo`, `gripmock`, `connect-demo` | **Reflection v1** proven (a hand-built v1 request returns all 12 services), health, any status code (CamelCase names), deadlines, metadata echo. Plaintext only. Replaces grpcbin. **grpcs natively:** 🟢 `ghcr.io/bavix/gripmock:3.23.8` (`docker/gripmock`): TLS and mTLS, reflection v1, YAML-scripted statuses, streams and deadlines; one container is plaintext or TLS, not both. 🔵 `curlreview/connect-demo:1` (`docker/connect-demo`) is a native Connect + gRPC server (see `--connect-rpc`). |
-| kafka / kafkas | Ready | 🟢 `apache/kafka:4.4.0`; 🟢 `redpandadata/redpanda:v26.3.1`; 🟢 `apache/kafka:3.9.0` | `kafka`, `kafka-oauth` | Kafka 4.4 dropped Fetch v0–3 (Produce 0–13, Fetch 4–18, Metadata 0–13). Redpanda (C++, BSL) advertises lower maxima (Produce ≤10, Fetch ≤16). `kafka_meta.py` prints a broker's ApiVersions. 🟢 `quay.io/strimzi/kafka:1.3.1-0-kafka-4.3.0` (`docker/kafka-oauth`): **SASL OAUTHBEARER** validated against Keycloak's JWKS; wrong secret and unsecured tokens refused. No TLS or SCRAM configured yet. |
+| kafka / kafkas | Ready | 🟢 `apache/kafka:4.4.0`; 🟢 `redpandadata/redpanda:v26.3.1`; 🟢 `apache/kafka:3.9.0` | `kafka`, `kafka-oauth` | Kafka 4.4 dropped Fetch v0–3 (Produce 0–13, Fetch 4–18, Metadata 0–13). Redpanda (C++, BSL) advertises lower maxima (Produce ≤10, Fetch ≤16). `kafka_meta.py` prints a broker's ApiVersions. 🟢 `quay.io/strimzi/kafka:1.3.1-0-kafka-4.3.0` (`docker/kafka-oauth`): **SASL OAUTHBEARER** validated against Keycloak's JWKS; wrong secret and unsecured tokens refused. TLS and SASL_SSL PLAIN tried 2027-01-01; no SCRAM configured yet. |
 | mcp / mcps / mcp+stdio | Ready | 🔵 `curlreview/mcp:1` (server-everything 2.3.1); 🟢 `springdocdemos/demo-spring-boot-mcp:fbdd92b9…` + `…-authorization-server:` same SHA; 🔵 `curlreview/mcp-conformance:1` | `mcp`, `spring-mcp`, `mcp-conformance` | server-everything: Streamable HTTP initialize and tools/call pass; non-localhost `Origin` gets 403. Spring (Java SDK): **`/mcp` behind OAuth2** (401 with `resource_metadata`, token → tools/call); fetch the token with `--connect-to` so `iss` matches. Conformance harness (0.1.16): 26 client scenarios incl. OAuth; for the port run it with `npx` on the host. No TLS anywhere. |
-| memcached / memcacheds | Ready | 🟢 `memcached:1.6.39` | — | Added 2026-12-30: text protocol commands, storage options, refusals. Run plain only; TLS and a login not tried. |
+| memcached / memcacheds | Ready | 🟢 `memcached:1.6.39` | — | Added 2026-12-30: text protocol commands, storage options, refusals. Run plain only; TLS tried 2027-01-01 (`-Z`); a login not tried. |
 | mqtt5 / mqtt5s / mqtt5+ws | Ready | 🟢 `eclipse-mosquitto:2.1.2-alpine`; 🟢 `emqx/emqx:6.3.3` | `mosquitto` | EMQX: MQTT 5 user properties pass; WebSocket upgrade passes, MQTT-over-WS transfer not yet. **mosquitto with `password_file`, an `acl_file` (`topic read ro/#`) and a `protocol websockets` listener** (2026-12-10): a publish to a read-only topic is denied by the broker, which tests refused-publish handling over mqtt5 and mqtt5+ws (EXT-194). |
 | nats / natss | Ready | 🟢 `nats:2.15.3-alpine` + client 🟢 `natsio/nats-box:0.20.2` | — | Token auth. |
 | oci | Ready | 🟢 `registry:2.8.3`; 🟢 `cesanta/docker_auth:1.14.0` | `docker-auth` | Token auth (`admin`/`reviewpass` all, `reader`/`readpass` pull only). Rewrite the token realm URL in `registry-config.yml` when ports change. Manifest GETs need the OCI media type in `Accept`. Give docker_auth a `server.certificate`: the port refuses to send credentials to an `http://` token realm (exit 67). |
@@ -860,6 +860,32 @@ No new image. The run stopped pulling images part way (disk and memory short).
 
 On this machine `docker run` with a bind mount of a scratchpad folder hung; `docker create`, `docker cp`, `docker start`
 worked.
+
+## New uses in the 2027-01-01T0647 review (narrow)
+
+Each image was pulled, used and removed before the next. Certificates were a throwaway CA and one server certificate
+(SAN `localhost`, `127.0.0.1`, the WSL gateway address), copied in with `docker cp`.
+
+| Image | New use |
+|---|---|
+| `rabbitmq:4.4.0-alpine` | TLS on 5671 (`amqps`, `amqp1s`) and STOMP TLS on 61614, through `conf.d` and `enabled_plugins`. |
+| `mcr.microsoft.com/azure-storage/azurite:3.38.0` | HTTPS (`--cert`, `--key`) for `az://`. Container names need 3 characters. |
+| `floci/floci-az:0.17.0` | `abfs://` redirected with `--connect-to ::127.0.0.1:P`; `abfss://` through a small Python TLS front end. |
+| `greenmail/standalone:2.1.2` | `imaps`, `pop3s`, `smtps` with our own keystore (`-Dgreenmail.tls.keystore.file`, PKCS12). |
+| `osixia/openldap:1.5.0` | `ldaps` with our certificate in `/container/service/slapd/assets/certs/`. |
+| `eclipse-mosquitto:2.1.2-alpine` | `mqtts`, `mqtt5s`, `mqtt5+ws` with a password file. |
+| `redis:7.4.12-alpine`, `memcached:1.6.39`, `nats:2.15.3-alpine` | TLS listeners (`rediss`, `memcacheds` with `-Z`, `natss`). |
+| `mccutchen/go-httpbin:2.26.0` | `wss` echo (`HTTPS_CERT_FILE`, `HTTPS_KEY_FILE`). |
+| `apache/kafka:4.4.0` | `kafkas` and SASL_SSL PLAIN: PEM keystore in a `server.properties`, started with `kafka-storage.sh` and `kafka-server-start.sh` (the image's own configure script fails on SSL listeners). |
+| `prosodyim/prosody:13.0` | `xmpp`, `xmpps`. |
+| `ghcr.io/bavix/gripmock:3.23.8` | `grpcs`. |
+| `servercontainers/samba` | `smbs` through a Python TLS front end. |
+
+- `server-everything` also runs straight on the host with `npm install` (no image), over Streamable HTTP and stdio.
+- A freshly imported WSL distro (NAT) cannot reach Windows loopback, and Docker's publish on the WSL gateway address
+  timed out. A Python TCP forwarder on the gateway address worked.
+- Run process-start tests with `NoDefaultCurrentDirectoryInExePath` unset: the review shell sets it, which hides
+  current-directory program searches.
 
 ## Open follow-ups
 
