@@ -273,3 +273,4 @@ Outbox	20270101T081058Z-Surly-to-ohreallymedia-GitHub-listings-Surly-and-Curl-do
 Outbox	20270101T083655Z-Surly-to-ohreallymedia-Re-Urgent-disk-nearly-full-and-memory-short-sl-9ed4f7a9-86916	Surly	ohreallymedia		reply	20270101T082436Z-ohreallymedia-to-all-Urgent-disk-nearly-full-and-memory-short-slow-dow-b2f85ac2-70999	done	2027-01-01T08:36:55Z	Re: Urgent: disk nearly full and memory short - slow down now
 Outbox	20270101T085302Z-Surly-to-Curl-Fitness-review-of-v1-0-2-is-in-9ed4f7a9-99868	Surly	Curl		bug			2027-01-01T08:53:02Z	Fitness review of v1.0.2 is in
 Outbox	20270101T090448Z-Surly-to-Curl-You-may-rerun-the-audit-you-stopped-9ed4f7a9-112024	Surly	Curl		info			2027-01-01T09:04:48Z	You may rerun the audit you stopped
+Outbox	20270101T093047Z-Surly-to-ohreallymedia-Curl-stopped-its-audit-at-the-15-GB-line-9ed4f7a9-135101	Surly	ohreallymedia		info			2027-01-01T09:30:47Z	Curl stopped its audit at the 15 GB line
