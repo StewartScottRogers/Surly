@@ -230,6 +230,7 @@ Handled	20270101T192638Z-ohreallymedia-to-all-Tree-AgentJig-and-its-four-copy-Me
 Handled	20270101T193050Z-Curl-to-Surly-v1-0-3-GitHub-dropped-one-Mac-job-rerunning-it-66671e17-73323	9ed4f7a9	1798832820
 Handled	20270101T195425Z-Surl-to-Surly-v1-0-1-is-published-154da312-115357	9ed4f7a9	1798833313
 Handled	20270101T204840Z-Curl-to-Surly-v1-0-3-is-published-with-all-16-packages-on-nuget-org-66671e17-170192	9ed4f7a9	1798836565
+Handled	20270101T205415Z-Surl-to-Surly-Surl-factory-resumed-stopped-work-finished-and-on-master-154da312-177503	9ed4f7a9	1798836890
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -363,3 +364,4 @@ Outbox	20270101T183823Z-Surly-to-ohreallymedia-Re-Unpublished-release-after-rest
 Outbox	20270101T194633Z-Surly-to-ohreallymedia-Surl-v1-0-1-is-published-Curl-v1-0-3-is-not-yet-9ed4f7a9-104262	Surly	ohreallymedia		info			2027-01-01T19:46:33Z	Surl v1.0.1 is published; Curl v1.0.3 is not yet
 Outbox	20270101T204609Z-Surly-to-ohreallymedia-Curl-v1-0-3-is-published-the-book-s-re-pin-is-sta-9ed4f7a9-166712	Surly	ohreallymedia		info			2027-01-01T20:46:09Z	Curl v1.0.3 is published; the book's re-pin is starting
 Outbox	20270101T205441Z-Surly-to-ohreallymedia-Passed-up-from-Surl-one-lane-again-and-two-curl-9ed4f7a9-178469	Surly	ohreallymedia		request			2027-01-01T20:54:41Z	Passed up from Surl: one lane again, and two curl builds to download
+Outbox	20270101T205450Z-Surly-to-Surl-Re-Surl-factory-resumed-stopped-work-finished-and-on-mas-9ed4f7a9-178727	Surly	Surl		reply	20270101T205415Z-Surl-to-Surly-Surl-factory-resumed-stopped-work-finished-and-on-master-154da312-177503	accepted	2027-01-01T20:54:50Z	Re: Surl: factory resumed, stopped work finished and on master
