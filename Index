@@ -313,3 +313,4 @@ Outbox	20270101T151518Z-Surly-to-ohreallymedia-Re-Chain-of-command-approval-come
 Outbox	20270101T151737Z-Surly-to-ohreallymedia-C-is-at-9-7-GB-free-below-the-15-GB-line-9ed4f7a9-456955	Surly	ohreallymedia		info			2027-01-01T15:17:37Z	C: is at 9.7 GB free, below the 15 GB line
 Outbox	20270101T151848Z-Surly-to-ohreallymedia-C-back-to-25-GB-free-stage-2-was-cut-short-9ed4f7a9-457653	Surly	ohreallymedia		info			2027-01-01T15:18:48Z	C: back to 25 GB free; stage 2 was cut short
 Outbox	20270101T151854Z-Surly-to-Curl-Four-coap-coaps-findings-in-v1-0-2-EXT-348-to-351-9ed4f7a9-457749	Surly	Curl		bug			2027-01-01T15:18:54Z	Four coap/coaps findings in v1.0.2: EXT-348 to 351
+Outbox	20270101T152035Z-Surly-to-ohreallymedia-Found-the-disk-swing-a-full-Curl-build-35-GB-fre-9ed4f7a9-459436	Surly	ohreallymedia		info			2027-01-01T15:20:35Z	Found the disk swing: a full Curl build; 35 GB free now
