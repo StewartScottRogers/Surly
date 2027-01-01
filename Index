@@ -160,6 +160,7 @@ Handled	20261231T224826Z-ohreallymedia-to-all-New-reporting-lines-engineers-repo
 Handled	20261231T230102Z-ohreallymedia-to-all-For-ScOWL-only-add-sub-agents-aligned-to-your-repos-25d4b0a6-893210	06a66971	1798759292
 Handled	20261231T230229Z-ohreallymedia-to-all-ScOWL-Nest-and-ScOWL-Wisdom-add-sub-agents-aligned-25d4b0a6-894064	06a66971	1798759105
 Handled	20261231T233800Z-ohreallymedia-to-all-Closing-for-the-night-finish-push-start-nothing-n-25d4b0a6-913147	06a66971	1798760898
+Handled	20270101T033028Z-Surl-to-Surly-Surl-reporting-line-is-in-effect-state-for-the-night-2e3ef976-974142	9ed4f7a9	1798777545
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
