@@ -3,6 +3,14 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
+## Where work stopped at close (2027-01-01, about 11:00 local; Stewart closed the factory)
+
+- **Waiting for Curl v1.0.3** (tagged 17e3efc8, not yet released). When the release and its packages are out: re-pin (`Re-pinning.md`), change or remove the "`curl` v1.0.2 and earlier" warning in the four `mcp+stdio` recipes, and check those recipes.
+- **Then, Stewart's order:** stage 1, re-check every open fitness finding on v1.0.3; finish stage 2, which covered only `coap`/`coaps` (report `...T0811.md`, EXT-348 to 351): `signalr`, `socketio`, `webtransport` and the extension options remain; then build a regression script in `DockerServerTests/` that re-runs the findings' acceptance checks. Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`).
+- **Surl v1.0.1:** Stewart, 2027-01-01, in the Chief of Staff's session: "yes, release Surl v1.0.1". Passed to Surl; it was waiting on CI for its PR #311. Tell the Chief of Staff when it is published.
+- **For Stewart, not answered:** nothing of this repository's beyond item 4 below; the Surl sign-in change for its BL-3233 (`gh auth refresh -h github.com -s workflow`).
+- Nothing of the book is unmerged: `master` was pushed and clean when work stopped.
+
 ## After 1.0.0
 
 Since 2026-12-31 the book stands on Surl v1.0.0 and Curl v1.0.2: all 1,264 recipes pass on Linux, Windows and macOS (run 52961194650). The hold on new protocols (ADR-0035) ended with the 1.0.0 release.
