@@ -5,7 +5,7 @@ Work that is started and not finished. Update it when work stops or moves on, an
 
 ## Waiting for the patch releases (factory restarted 2027-01-01)
 
-- **Re-pin to Surl v1.0.1 and Curl v1.0.3** (both published 2027-01-01): on branch `verify-run/curl-1.0.3` (517783fce), with the EXT-345 warning taken out of the four `mcp+stdio` recipes; build and lint pass. CI run 53199133072 is verifying. Next: `Re-pinning.md` steps 7 to 9.
+- **Re-pin to Surl v1.0.1 and Curl v1.0.3** (both published 2027-01-01): on branch `verify-run/curl-1.0.3` (89ddc29c3). The first run found five recipes changed by the releases (HTTP index pages under `--list-directories`, the `mcp+stdio` directory lock, connection reuse in `Curl.Api`); all five are fixed and verify on Windows. CI run 53205611644 is verifying. Next: `Re-pinning.md` steps 7 to 9.
 - **Then, Stewart's order:** stage 1, re-check every open fitness finding on v1.0.3; finish stage 2, which covered only `coap`/`coaps` (report `DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T0811.md`, EXT-348 to 351): `signalr`, `socketio`, `webtransport` and the extension options remain; then build a regression script in `DockerServerTests/` that re-runs the findings' acceptance checks. Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`).
 - From Curl (2027-01-01): on macOS some untrusted chains exit 35 where C curl exits 60 (Curl BL-7694). Check the certificate recipes when a release includes the work.
 
