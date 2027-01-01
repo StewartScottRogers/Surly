@@ -75,6 +75,15 @@ and use references of that version; where this list and the file differ, the fil
 Run identical arguments through the reference and the port; compare stdout, stderr, exit code,
 and files written.
 
+## Faults in the original C curl: record, never copy
+
+Stewart, 2027-01-01, and the port's ADR-1611. The port matches C curl, odd choices included, but never its plain faults. The one list of those faults is `Documentation/Known-Upstream-Curl-Defects.md` in the .NET repo; keep no second list.
+
+- Read it in the fresh clone before comparing. A difference it lists is not a finding: do not report it, and do not ask for the port to change.
+- A new difference goes in one of three classes: the port is wrong (a finding); C curl chose it, however odd (a finding: match it); or C curl is plainly faulty and the port is right (hang, data loss, false report, or input the governing standard forbids). When in doubt it is a choice.
+- Put the third class in a section of its own, **Upstream curl defect candidates**, outside the counts and verdict, with the repro, the curl version and platforms, and the standard or evidence, complete enough to send to the curl project one day. The port's engineer adds accepted ones to the list; the review never writes to that repo.
+- Nothing is sent to the curl project without Stewart.
+
 ## Report format
 
 The report is consumed by another AI to generate tasks, so every finding must stand on its own
