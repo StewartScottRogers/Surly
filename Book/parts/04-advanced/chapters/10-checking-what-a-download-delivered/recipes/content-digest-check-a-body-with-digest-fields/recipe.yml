@@ -108,7 +108,7 @@ cases:
 
   - id: request-fields
     claim: The request carries Want-Content-Digest and Want-Repr-Digest, asking for SHA-256 before SHA-512, and the same SHA-256 of the body, in base64 between colons, in Content-Digest and Repr-Digest.
-    run: curl -sS -v --content-digest --data-binary @order.json -o {{null}} http://127.0.0.1:{{port2}}/orders 2>&1 | grep "^> .*Digest"
+    run: curl -sS -v --content-digest --data-binary @order.json -o {{null}} http://127.0.0.1:{{port2}}/orders 2>&1 | tr -d '\r' | grep "^> .*Digest"
     expect:
       exit: 0
       stdout: "> Want-Content-Digest: sha-256=10, sha-512=5\n> Want-Repr-Digest: sha-256=10, sha-512=5\n> Content-Digest: sha-256=:NX9y1FZocS/nW7BWDlnA1bl5exEK3mBQXIQ7/+0P/JY=:\n> Repr-Digest: sha-256=:NX9y1FZocS/nW7BWDlnA1bl5exEK3mBQXIQ7/+0P/JY=:\n"
@@ -170,7 +170,7 @@ cases:
 
   - id: get-asks-for-digests
     claim: A GET carries the two Want- fields too, and nothing else of the feature.
-    run: curl -sS -v --content-digest -o {{null}} http://127.0.0.1:{{port3}}/report.json 2>&1 | grep "^> .*Digest"
+    run: curl -sS -v --content-digest -o {{null}} http://127.0.0.1:{{port3}}/report.json 2>&1 | tr -d '\r' | grep "^> .*Digest"
     expect:
       exit: 0
       stdout: "> Want-Content-Digest: sha-256=10, sha-512=5\n> Want-Repr-Digest: sha-256=10, sha-512=5\n"
