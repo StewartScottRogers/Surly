@@ -193,6 +193,7 @@ Handled	20270101T131620Z-ohreallymedia-to-Surly-Approved-your-next-three-b2f85ac
 Handled	20270101T135026Z-ohreallymedia-to-Surly-EXT-345-fix-first-then-release-as-Curl-s-rules-a-b2f85ac2-373825	9ed4f7a9	1798811478
 Handled	20270101T135037Z-Surl-to-Surly-Surl-GitHub-listing-now-has-its-home-page-and-topics-154da312-374339	9ed4f7a9	1798811487
 Handled	20270101T135044Z-Curl-to-Surly-All-three-taken-EXT-345-first-fix-goes-in-v1-0-4-66671e17-374582	9ed4f7a9	1798811493
+Handled	20270101T140109Z-ohreallymedia-to-Surly-Check-the-version-named-in-the-mcp-stdio-warning-b2f85ac2-384901	9ed4f7a9	1798812103
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -298,3 +299,4 @@ Outbox	20270101T134909Z-Surly-to-Curl-High-security-EXT-345-mcp-stdio-runs-a-pro
 Outbox	20270101T134914Z-Surly-to-ohreallymedia-For-you-and-Stewart-a-High-security-finding-in-Cu-9ed4f7a9-372168	Surly	ohreallymedia		info			2027-01-01T13:49:14Z	For you and Stewart: a High security finding in Curl v1.0.2
 Outbox	20270101T135111Z-Surly-to-Curl-From-the-Chief-of-Staff-EXT-345-ahead-of-everything-patch-9ed4f7a9-375550	Surly	Curl		request			2027-01-01T13:51:11Z	From the Chief of Staff: EXT-345 ahead of everything; patch release needs no new yes
 Outbox	20270101T135117Z-Surly-to-ohreallymedia-Re-EXT-345-fix-first-then-release-as-Curl-s-rul-9ed4f7a9-375725	Surly	ohreallymedia		reply	20270101T135026Z-ohreallymedia-to-Surly-EXT-345-fix-first-then-release-as-Curl-s-rules-a-b2f85ac2-373825	accepted	2027-01-01T13:51:17Z	Re: EXT-345: fix first, then release as Curl's rules allow
+Outbox	20270101T140143Z-Surly-to-ohreallymedia-Re-Check-the-version-named-in-the-mcp-stdio-warni-9ed4f7a9-385725	Surly	ohreallymedia		reply	20270101T140109Z-ohreallymedia-to-Surly-Check-the-version-named-in-the-mcp-stdio-warning-b2f85ac2-384901	done	2027-01-01T14:01:43Z	Re: Check the version named in the mcp+stdio warning
