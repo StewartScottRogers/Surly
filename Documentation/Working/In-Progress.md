@@ -21,7 +21,7 @@ The hold on new protocols (ADR-0035) ended with the 1.0.0 release.
 
 ## Compatibility standard (Stewart, 2027-01-01)
 
-Our one tool that plugs into a host is the session-start hook, `.claude/hooks/pull-at-start.sh` (the `message` skill and the troubleshooter agent are text). To meet `Standards/Compatibility.md` in ohreallymedia it needs: a tiny front door that answers politely when the script cannot run, and says how to turn it off; a switch outside Claude Code that turns it off (the file `%LOCALAPPDATA%\darkfactory\tools-off`, or `~/.local/share/darkfactory/tools-off` without `LOCALAPPDATA`; no agent creates, moves or deletes it outside a test using its own temporary folder, Chief of Staff 2027-01-01); off after three failures; a time limit on each git call, not only the fetch and the hook's 60 seconds; a record of the Claude Code versions it was tested on; and fault tests (no git, no bash, garbage reply, hang) once AgentJig.Claude's test kit exists. Start scripts are not to be changed yet.
+The session-start hook now meets it (`.claude/hooks/README.md`). Still open under rule 4 and 6: it has been tried on Claude Code 2.1.358 on Windows only, not on the two releases before, on macOS or Linux, or daily; AgentJig.Claude's test kit does not exist yet. Start scripts are not to be changed yet.
 
 ## Not planned
 
