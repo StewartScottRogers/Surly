@@ -6,7 +6,9 @@ Work that is started and not finished. Update it when work stops or moves on, an
 ## After the re-pin to Surl v1.0.1 and Curl v1.0.3 (2027-01-01)
 
 - The re-pin is merged and published: 1,263 of 1,264 recipes verified on Linux, Windows and macOS (run 53205611644); the other needed a second try.
-- **Stewart's order:** stage 1, re-checking the open findings on v1.0.3, is done (`DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T1721.md`). Stage 2 is running: `signalr`, `socketio`, `webtransport` and the extension options. Then then build a regression script in `DockerServerTests/` that re-runs the findings' acceptance checks. Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`).
+- **Stewart's order:** stage 1, re-checking the open findings on v1.0.3, is done (`DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T1721.md`). Stage 2 is done too (`...T1739.md`, EXT-352 to 360, sent to Curl). Now: then build a regression script in `DockerServerTests/` that re-runs the findings' acceptance checks. Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`).
+
+- Curl says (2027-01-01) the findings open after stage 1 are fixed: EXT-343, 344, 346, 347 and STD-564, 631, 652, 653 in v1.0.4, EXT-348 to 351 in the release after. Re-pin when v1.0.4 publishes, and re-check them.
 
 ## After 1.0.0
 
