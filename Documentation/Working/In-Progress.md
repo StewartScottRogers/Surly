@@ -9,7 +9,7 @@ The book is published on Surl v1.0.1 and Curl v1.0.5 with the foreword.
 
 Next:
 
-1. Curl v1.0.6: its merge to `master` is approved; the tag waits for Stewart's word, asked of the Chief of Staff. Then re-pin and run `DockerServerTests/regression/` against it.
+1. Curl v1.0.6: its merge to `master` is approved; Curl tags it under Stewart's standing patch exception once merged and green (Chief of Staff, 2027-01-02); tell the Chief of Staff when it is out. Then re-pin and run `DockerServerTests/regression/` against it.
 2. At Surl's next release, re-pin and check the recipes against the 120-second limit on `surl-mcp` tool calls.
 
 Surl's `audit` branch findings stay on that computer only (the `../Surl.audit` worktree): Stewart chose on 2027-01-02 to keep it off GitHub and out of the backup. Never push it. The accepted Critical and High security findings are merged and in Surl v1.0.1 (reported to the Chief of Staff on 2027-01-02). AF-0016 was then reopened at the Chief of Staff's request and the Surl Software Engineer is fixing it: when it is merged, report that and whether it needs a release. Say nothing public about the fault before then.
