@@ -896,3 +896,14 @@ Each image was pulled, used and removed before the next. Certificates were a thr
 - Medium rows still not done (heavy or a build nobody started): sigstore stack, Let's Encrypt Boulder,
   `oauth-device` build, a gRPC Connect JSON upstream behind Envoy, Dante with GSSAPI, HTTP/3 0-RTT proof.
 - `--npipe`: run the port against `\\.\pipe\docker_engine` (see `docker/npipe/`).
+
+## New uses in the 2027-01-01T1739 review
+
+No new image in the tables. `curlreview/signalr:1` and `curlreview/socketio:1` were built and removed after the run.
+
+| Image | New use |
+|---|---|
+| `martenseemann/webtransport-go-interop:v0.14.0` | Also serves plain HTTP/3, so the port's `--http3-only` is the comparison for `webtransport` TLS options. Run `while true; do ./server; done` for one session after another. |
+| `linuxserver/openssh-server:10.3_p1-r2-ls244` | Jump host for `--ssh-jump` (set `AllowTcpForwarding yes`, restart); host-key and `--hostpubsha256` checks. |
+
+- From WSL, reach a UDP container through a small Python UDP forwarder on the Windows address of the WSL switch.
