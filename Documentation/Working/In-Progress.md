@@ -14,7 +14,7 @@ First on return:
 3. Curl has fixed EXT-354 to 360 on its `work/dark-factory` (not in v1.0.5); it will ask to merge them and tag v1.0.6. Re-pin at that release and run `DockerServerTests/regression/` against it.
 4. At Surl's next release, re-pin and check the recipes against the 120-second limit on `surl-mcp` tool calls.
 
-With Stewart: Surl's `audit` branch is on that computer only (`C:\repos\Surl.audit`), unpushed on purpose.
+Surl's `audit` branch findings stay on that computer only (the `../Surl.audit` worktree): Stewart chose on 2027-01-02 to keep it off GitHub and out of the backup. Never push it. The accepted Critical and High security findings are merged and in Surl v1.0.1 (reported to the Chief of Staff on 2027-01-02).
 
 ## After 1.0.0
 
