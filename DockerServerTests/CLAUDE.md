@@ -16,7 +16,7 @@ into the .NET Curl repo, where its AI turns each finding into a remediation task
 - `RunClaude.cmd` launches Claude Code here. `hrdrClaudeNative.cmd` does the same in a herdr pane, in the `Surly` workspace; run from outside a Surly checkout, it first clones Surly into `%USERPROFILE%\Surly`.
 - `data/` is the cipher MCP session database, written in the folder Claude starts in (here, or Surly's root). It is git-ignored in both places. Do not read, edit, or delete it.
 
-There is no build, lint, or test in this folder.
+There is no build, lint, or test in this folder. `regression/` re-runs the findings' acceptance checks against a given curl binary: `python regression/regression.py <curl> [IDs]` (`regression/README.md`).
 
 ## Scope: the review, and only this folder
 
