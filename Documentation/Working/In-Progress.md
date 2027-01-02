@@ -6,14 +6,14 @@ Work that is started and not finished. Update it when work stops or moves on, an
 ## After the re-pin to Surl v1.0.1 and Curl v1.0.3 (2027-01-01)
 
 - The re-pin is merged and published: 1,263 of 1,264 recipes verified on Linux, Windows and macOS (run 53205611644); the other needed a second try.
-- **Next, Stewart's order:** stage 1, re-check every open fitness finding on v1.0.3; finish stage 2, which covered only `coap`/`coaps` (report `DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T0811.md`, EXT-348 to 351): `signalr`, `socketio`, `webtransport` and the extension options remain; then build a regression script in `DockerServerTests/` that re-runs the findings' acceptance checks. Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`).
+- **Stewart's order:** stage 1, re-checking the open findings on v1.0.3, is done (`DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T1721.md`). Stage 2 is running: `signalr`, `socketio`, `webtransport` and the extension options. Then then build a regression script in `DockerServerTests/` that re-runs the findings' acceptance checks. Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`).
 
 ## After 1.0.0
 
 The hold on new protocols (ADR-0035) ended with the 1.0.0 release.
 
 1. Fitness review: the latest are `DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T0150.md` (broad) and `...T0647.md` (the protocols it barely tested, against real servers): Curl v1.0.2 is public preview, not ready for release, because of EXT-345. Not yet tested: `signalr`, `socketio`, `webtransport`, `coaps`, the extension options.
-2. EXT-345 (High, `mcp+stdio://` ran a program from the current directory) is fixed in Curl v1.0.3; stage 1 re-checks it.
+2. EXT-345 (High, `mcp+stdio://` ran a program from the current directory) is fixed in Curl v1.0.3; the re-check confirmed it.
 3. Known: `segments-download-a-file-in-parallel-ranges-in-csharp` hung once on macOS (run 52435379038, `Flaky-Recipes.md`).
 4. Stewart: the International Standard Book Number and the copyright registration (ADR-0003). The papers are in `Documentation/Planning/Publishing/`; first decide the "Oh Really Media" name (`Trademark-Search.md`).
 
