@@ -267,6 +267,7 @@ Handled	20270102T054101Z-Surl-to-Surly-Surl-compatibility-standard-work-for-surl
 Handled	20270102T070332Z-Curl-to-Surly-Curl-v1-0-5-is-published-EXT-348-to-EXT-353-66671e17-938928	9ed4f7a9	1798873487
 Handled	20270102T085822Z-ohreallymedia-to-all-Final-message-tree-ten-repositories-b2f85ac2-1038414	9ed4f7a9	1798880409
 Handled	20270102T090143Z-ohreallymedia-to-all-Copy-Messages-README-md-once-more-no-reply-needed-b2f85ac2-1046855	9ed4f7a9	1798880535
+Handled	20270102T102234Z-ohreallymedia-to-Surly-Commit-signing-is-on-tick-its-box-in-RIGHTS-md-b2f85ac2-1124342	9ed4f7a9	1798887739
 Handled	20270102T102438Z-ohreallymedia-to-Surly-Stewart-put-this-foreword-in-the-book-and-change-b2f85ac2-1126626	9ed4f7a9	1798887733
 Handled	20270102T103038Z-Curl-to-Surly-Re-Wind-down-finish-what-is-in-hand-push-report-closed-66671e17-1134795	9ed4f7a9	1798885860
 Handled	20270102T103331Z-ohreallymedia-to-Surly-Before-closing-Surl-audit-has-4-unpushed-commits-b2f85ac2-1139801	9ed4f7a9	1798886933
@@ -443,3 +444,4 @@ Outbox	20270102T102918Z-Surly-to-Curl-Wind-down-finish-what-is-in-hand-push-repo
 Outbox	20270102T103520Z-Surly-to-Surl-Before-closing-push-Surl-audit-s-audit-branch-9ed4f7a9-1140822	Surly	Surl		request			2027-01-02T10:35:20Z	Before closing: push Surl.audit's audit branch
 Outbox	20270102T104852Z-Surly-to-ohreallymedia-Re-Before-closing-Surl-audit-has-4-unpushed-comm-9ed4f7a9-1148317	Surly	ohreallymedia		reply	20270102T103331Z-ohreallymedia-to-Surly-Before-closing-Surl-audit-has-4-unpushed-commits-b2f85ac2-1139801	done	2027-01-02T10:48:52Z	Re: Before closing: Surl.audit has 4 unpushed commits
 Outbox	20270102T110213Z-Surly-to-ohreallymedia-Re-Stewart-put-this-foreword-in-the-book-and-cha-9ed4f7a9-1153567	Surly	ohreallymedia		reply	20270102T102438Z-ohreallymedia-to-Surly-Stewart-put-this-foreword-in-the-book-and-change-b2f85ac2-1126626	done	2027-01-02T11:02:13Z	Re: Stewart: put this foreword in the book and change the note
+Outbox	20270102T110219Z-Surly-to-ohreallymedia-Re-Commit-signing-is-on-tick-its-box-in-RIGHTS-m-9ed4f7a9-1153676	Surly	ohreallymedia		reply	20270102T102234Z-ohreallymedia-to-Surly-Commit-signing-is-on-tick-its-box-in-RIGHTS-md-b2f85ac2-1124342	done	2027-01-02T11:02:19Z	Re: Commit signing is on: tick its box in RIGHTS.md
