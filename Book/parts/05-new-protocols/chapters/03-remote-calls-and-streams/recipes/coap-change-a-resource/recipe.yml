@@ -7,7 +7,7 @@ protocols: [coap]
 tier: new-protocols
 surl-options: [--directory, --allow-anonymous, --allow-uploads, --user, --self-signed]
 curl-options: [-X, -d, -i, -f, -s, -S, -u, -k, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 22]
+exit-codes: [0, 4, 22]
 references: [rfc7252, surl-adr-0097, surl-readme, curl-protocols]
 
 fixtures:
@@ -128,12 +128,13 @@ cases:
       stdout: "CoAP/1.0 4.01\n\n"
 
   - id: account-does-not-help
-    claim: An account does not open writes over plain CoAP; with -u and the right password, the PUT is answered 4.01.
-    run: curl -s -i --retry 5 --retry-all-errors --retry-delay 1 -u device:s3cret -X PUT -d "setpoint=70" coap://127.0.0.1:{{port4}}/thermostat.txt
+    claim: An account does not open writes over plain CoAP; curl refuses -u for a coap URL with exit 4, and sends nothing.
+    run: curl -s -S -i --retry 5 --retry-all-errors --retry-delay 1 -u device:s3cret -X PUT -d "setpoint=70" coap://127.0.0.1:{{port4}}/thermostat.txt
     timeout: 60
     expect:
-      exit: 0
-      stdout: "CoAP/1.0 4.01\n\n"
+      exit: 4
+      stdout: ""
+      stderr-contains: "curl: (4) coap:// does not support -u/--user"
 
   - id: account-closes-reads
     claim: The account closes reads as well; a GET is answered 4.01.

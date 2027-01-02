@@ -27,7 +27,7 @@ To see the code as CoAP writes it, the agent uses the `curl` tool with `-i`, who
 
 A failed handshake is a tool error from `curl`, with the exit code in the answer. Without `--cacert`: `60`. Plain `coap` sent to the `coaps` port gets no answer at all, because the port speaks only DTLS, and `-m 10` ends the wait: `28`.
 
-An account in `arguments`, `--user alice:secret`, closes plain CoAP: the read is `4.01`, Unauthorized, with no payload, and `curl` exits `0`, since an answer came. Plain CoAP has no way to carry a login, so `-u alice:secret` changes nothing. `--allow-anonymous` gives that up, and the same read is `2.05` again; it is for a test, not for a server sensors reach.
+An account in `arguments`, `--user alice:secret`, closes plain CoAP: the read is `4.01`, Unauthorized, with no payload, and `curl` exits `0`, since an answer came. Plain CoAP has no way to carry a login, so `-u alice:secret` with a `coap` URL is a tool error carrying exit code `4`, and nothing is sent. `--allow-anonymous` gives that up, and the same read is `2.05` again; it is for a test, not for a server sensors reach.
 
 In `coaps`, an account is a pre-shared key that the DTLS handshake itself checks (<<rfc7252>>). `curl` offers certificates, not pre-shared keys, so with an account a `coaps` read that trusts the certificate is still `4.01`, and a `coaps` server with an account and no certificate, which serves pre-shared keys only, fails `curl`{apos}s handshake: exit code `35`.
 

@@ -8,7 +8,7 @@ protocols: [coaps, coap]
 tier: new-protocols
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, SurlAccount, SurlServerStartException, CurlClient, CurlClientOptions, CurlTlsPeerOptions, CurlAuthenticationOptions, CurlResponse, CurlException]
-exit-codes: [0, 28, 35, 58, 60]
+exit-codes: [0, 4, 28, 35, 58, 60]
 references: [rfc7252, rfc8446, surl-readme, curl-readme, curl-protocols]
 
 # The certificate and its key are made here, never committed.
@@ -55,12 +55,12 @@ cases:
       stdout: "CoAP/1.0 4.01 (StatusCode 401)\n"
 
   - id: password-not-sent
-    claim: A user name and password in Authentication change nothing over plain coap; the read is still 4.01.
+    claim: A user name and password in Authentication are refused over plain coap, NotBuiltIn (4), because CoAP has no user name or password.
     program: serve-over-dtls.cs
     args: [password]
     expect:
-      exit: 0
-      stdout: "CoAP/1.0 4.01 (StatusCode 401)\n"
+      exit: 4
+      stdout: "refused: NotBuiltIn (4)\n"
 
   - id: account-refuses-coaps-too
     claim: The account closes coaps as well; a client that trusts the certificate but has no pre-shared key is answered 4.01.

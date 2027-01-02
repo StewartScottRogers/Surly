@@ -37,7 +37,7 @@ Plain `coap` sent to the `coaps` port gets no answer at all, because the port sp
 
 An account, added to `Accounts` as a `SurlAccount`, closes plain CoAP: the read is answered `4.01`, Unauthorized, with no payload. That is an ordinary response, not an exception, so a test must look at the code itself.
 
-A user name and password in `CurlAuthenticationOptions` change nothing over plain CoAP; the read is still `4.01`, so the login is not sent.
+A user name and password in `CurlAuthenticationOptions` are refused for a `coap` URL: a `CurlException` with `NotBuiltIn`, `4`, before anything is sent.
 
 `AllowAnonymous`, which is `--allow-anonymous`, gives the closure up: with the same account the read is `2.05` again. Use it in a test, not on a server that sensors reach.
 
