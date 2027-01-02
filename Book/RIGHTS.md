@@ -18,7 +18,7 @@ The bare minimum that protects Stewart Rogers's authorship of this book, from AD
 ## The author does these, once each
 
 - [ ] Paste in the hand-written foreword (`Book/front-matter/foreword.adoc`)
-- [ ] Turn on commit signing: run the two commands given in `Book/build/README.md` once
+- [x] Turn on commit signing (done 2027-01-02)
 - [x] Approve the licence split (done 2026-11-05)
 
 Not due until the first edition exists:
