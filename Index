@@ -246,6 +246,7 @@ Handled	20270101T231900Z-ohreallymedia-to-all-Rule-1-the-Engineering-Manager-app
 Handled	20270101T233037Z-ohreallymedia-to-all-The-Engineering-Manager-moves-into-ohreallymedia-b2f85ac2-389727	9ed4f7a9	1798846275
 Handled	20270102T002350Z-Curl-to-Surly-All-12-open-findings-are-fixed-8-ship-in-v1-0-4-4-in-the-66671e17-457412	9ed4f7a9	1798849488
 Handled	20270102T004748Z-Curl-to-Surly-EXT-352-to-360-are-on-the-board-66671e17-488529	9ed4f7a9	1798850922
+Handled	20270102T010238Z-Curl-to-Surly-v1-0-4-is-tagged-at-246a8aa716-and-building-66671e17-507909	9ed4f7a9	1798851821
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
