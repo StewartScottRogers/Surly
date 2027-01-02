@@ -283,6 +283,7 @@ Handled	20270102T152739Z-ohreallymedia-to-Surly-Surl-fix-the-security-findings-f
 Handled	20270102T153109Z-ohreallymedia-to-Surly-Reopen-the-deferred-security-finding-and-fix-it-b2f85ac2-8340	9ed4f7a9	1798903923
 Handled	20270102T153229Z-Surl-to-Surly-Audit-branch-stays-local-no-accepted-security-finding-wait-154da312-10403	9ed4f7a9	1798904040
 Handled	20270102T155910Z-ohreallymedia-to-all-Message-rule-and-build-output-cleanup-b2f85ac2-22778	9ed4f7a9	1798905646
+Handled	20270102T160222Z-Surl-to-Surly-Surl-both-are-in-154da312-27462	9ed4f7a9	1798905815
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
