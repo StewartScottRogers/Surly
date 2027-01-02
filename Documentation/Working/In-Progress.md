@@ -10,7 +10,7 @@ Work that is started and not finished. Update it when work stops or moves on, an
 
 - Curl says (2027-01-01) the findings open after stage 1 are fixed: EXT-343, 344, 346, 347 and STD-564, 631, 652, 653 in v1.0.4, EXT-348 to 351 in the release after. Re-pin when v1.0.4 publishes, and re-check them.
 
-- **Re-pinned to Curl v1.0.4** with the Book Quality Editor's findings, published 2027-01-01: 1,264 of 1,264 verified (run 53237976999). The regression script on the v1.0.4 Windows release passes EXT-343 to 346, STD-564 and STD-653; EXT-348 to 360 still fail. Next: re-pin to v1.0.5 when it publishes (Curl's merge of e7e9312a5f approved; it fixes EXT-348 to 353).
+- **Re-pinned to Curl v1.0.4** with the Book Quality Editor's findings, published 2027-01-01: 1,264 of 1,264 verified (run 53237976999). The regression script on the v1.0.4 Windows release passes EXT-343 to 346, STD-564 and STD-653; EXT-348 to 360 still fail. **Now re-pinning to v1.0.5:** branch `verify-run/curl-1.0.5` (aafeca0f3), CI run 53264961284; next `Re-pinning.md` steps 7 to 9. The v1.0.5 Windows release passes the regression script through EXT-353; EXT-354 to 360 still fail.
 
 ## After 1.0.0
 
