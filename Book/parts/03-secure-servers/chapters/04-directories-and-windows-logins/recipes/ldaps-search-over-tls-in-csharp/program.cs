@@ -2,7 +2,7 @@
 // Binds to an LDAP directory with a password over LDAPS, and over plain LDAP, with Surl.Api and Curl.Api,
 // in one process. Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

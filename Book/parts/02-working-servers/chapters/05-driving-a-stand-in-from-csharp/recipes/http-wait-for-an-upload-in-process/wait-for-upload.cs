@@ -8,7 +8,7 @@
 //   basic          upload with a Basic login over plain http://
 //   off            leave RecordExchanges off
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

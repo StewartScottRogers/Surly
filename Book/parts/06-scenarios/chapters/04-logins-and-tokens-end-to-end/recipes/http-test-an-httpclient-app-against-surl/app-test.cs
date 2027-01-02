@@ -7,7 +7,7 @@
 //   untrusted       the CurlClient does not trust the server's certificate
 //   credentials     the handler's Credentials log in instead of the app's own header
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Net;
 using System.Net.Http.Headers;

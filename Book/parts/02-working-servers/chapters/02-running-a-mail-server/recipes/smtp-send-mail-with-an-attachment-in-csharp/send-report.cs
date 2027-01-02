@@ -13,7 +13,7 @@
 //   header-names   the same send, then the names of every field in the message's header, in order
 //   no-login       the send with no login, then what the server answered
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using System.Text.RegularExpressions;

@@ -20,7 +20,7 @@
 //   changed-repr  fetch a report whose Repr-Digest does not match its body
 //   none          fetch a report the server sends with no digest field
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Net;
 using System.Security.Cryptography;

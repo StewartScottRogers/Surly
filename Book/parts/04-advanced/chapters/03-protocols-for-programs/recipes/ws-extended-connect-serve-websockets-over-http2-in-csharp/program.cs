@@ -7,7 +7,7 @@
 //   h1    open with the HTTP/1.1 upgrade
 //   off   after the version: a server that was not given WebSocketExtendedConnect
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

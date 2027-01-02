@@ -10,7 +10,7 @@
 //   not-with-unix       give a pipe and UnixSocketPath together
 //   tls                 fetch an https URL through the pipe
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.IO.Pipes;
 using System.Net;

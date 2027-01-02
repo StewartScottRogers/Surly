@@ -3,7 +3,7 @@
 // refused through Curl.Api, and the server's record shows each refusal alike and no POP3 login accepted.
 // Run: dotnet run imap-only.cs
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

@@ -10,7 +10,7 @@
 //   stored         the same failure, then the top of the copy the server stored
 //   fixed          the app names Ann; the test passes
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

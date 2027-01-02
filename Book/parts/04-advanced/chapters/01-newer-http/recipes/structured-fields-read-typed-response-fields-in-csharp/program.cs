@@ -11,7 +11,7 @@
 //   plain         fetch /page.txt without the option
 //   none          fetch /plain.txt, which the server sends with no Structured Field
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using Curl.Api;
 using Surl.Api;

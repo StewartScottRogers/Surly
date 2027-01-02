@@ -60,7 +60,7 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 dotnet tool install -g Surly.Surl.Console --version 1.0.1      # the surl command
 mkdir site && echo '<h1>Hello from surl</h1>' > site/index.html
 surl --directory site http://127.0.0.1:8080/ &                 # serve the folder
-dotnet dnx Surly.Curl@1.0.4 --yes -- -i http://127.0.0.1:8080/index.html
+dotnet dnx Surly.Curl@1.0.5 --yes -- -i http://127.0.0.1:8080/index.html
 ```
 
 ```http

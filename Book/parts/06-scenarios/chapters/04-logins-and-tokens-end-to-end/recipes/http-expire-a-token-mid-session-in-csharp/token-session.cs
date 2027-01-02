@@ -9,7 +9,7 @@
 //   guess          the client starts with a stale token and a wrong password
 //   endpoint       what the token endpoint answers, and a call with no token
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using System.Text.Json;

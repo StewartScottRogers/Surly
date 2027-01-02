@@ -2,7 +2,7 @@
 // Serves a small site from memory with Surl.Api and checks each file's Content-Type with Curl.Api.
 // Run: dotnet run serve-site.cs [-- path ...]   (default: every file of the site)
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

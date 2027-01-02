@@ -10,7 +10,7 @@
 //   missing       download a file the server does not have; the 404 page is not hashed
 //   missing-unchecked  request the same missing file with no checksum option
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using Curl.Api;
 using Curl.Api.Errors;

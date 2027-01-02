@@ -5,7 +5,7 @@
 //   free    nothing holds it
 //   bad     the port is 70000, which is no port at all
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Net;
 using System.Net.Sockets;

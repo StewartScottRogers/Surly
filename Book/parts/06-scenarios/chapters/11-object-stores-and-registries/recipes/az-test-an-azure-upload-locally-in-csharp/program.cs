@@ -11,7 +11,7 @@
 //   plaintext-auth   a server without AllowPlaintextAuthentication
 //   no-certificate   a server without --az-plaintext
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Security.Cryptography;
 using System.Text;

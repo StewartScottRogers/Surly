@@ -8,7 +8,7 @@
 //   stored    what each server holds after the upload
 //   refused   the same run against servers that allow no anonymous upload
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

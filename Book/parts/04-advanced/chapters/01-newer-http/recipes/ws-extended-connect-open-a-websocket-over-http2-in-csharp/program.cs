@@ -12,7 +12,7 @@
 //   misspelt      the option named ws-extended-connec
 #:sdk Microsoft.NET.Sdk.Web
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Net;
 using System.Net.WebSockets;

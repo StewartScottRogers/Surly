@@ -5,7 +5,7 @@
 // Run: dotnet run rtsp-session.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;
