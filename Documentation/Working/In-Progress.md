@@ -10,6 +10,8 @@ Work that is started and not finished. Update it when work stops or moves on, an
 
 - Curl says (2027-01-01) the findings open after stage 1 are fixed: EXT-343, 344, 346, 347 and STD-564, 631, 652, 653 in v1.0.4, EXT-348 to 351 in the release after. Re-pin when v1.0.4 publishes, and re-check them.
 
+- **Re-pin to Curl v1.0.4** with the Book Quality Editor's eight findings (ohreallymedia message of 2027-01-01): branch `verify-run/curl-1.0.4` (799eb2911), CI run 53237976999. Next: `Re-pinning.md` steps 7 to 9, then answer that message.
+
 ## After 1.0.0
 
 The hold on new protocols (ADR-0035) ended with the 1.0.0 release.
