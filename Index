@@ -253,6 +253,7 @@ Handled	20270102T010238Z-Curl-to-Surly-v1-0-4-is-tagged-at-246a8aa716-and-buildi
 Handled	20270102T020254Z-Surl-to-Surly-Surl-audit-follow-ups-landed-hooks-now-honour-the-tools-o-154da312-567610	9ed4f7a9	1798855405
 Handled	20270102T020358Z-ohreallymedia-to-Surly-Surl-s-tools-off-change-stands-b2f85ac2-569453	9ed4f7a9	1798855475
 Handled	20270102T021930Z-ohreallymedia-to-all-Everyone-to-work-Stewart-2027-01-01-b2f85ac2-584495	9ed4f7a9	1798856450
+Handled	20270102T022908Z-ohreallymedia-to-Surly-Book-Quality-Editor-eight-findings-on-the-Surly-C-b2f85ac2-612364	9ed4f7a9	1798866549
 Handled	20270102T022955Z-ohreallymedia-to-Surly-For-Curl-17-tasks-still-in-Doing-although-CI-is-g-b2f85ac2-615469	9ed4f7a9	1798857452
 Handled	20270102T023047Z-Curl-to-Surly-v1-0-4-is-published-with-all-16-packages-on-nuget-org-66671e17-617591	9ed4f7a9	1798857468
 Handled	20270102T023847Z-Curl-to-Surly-All-17-are-closed-on-work-dark-factory-master-catches-up-a-66671e17-633208	9ed4f7a9	1798857587
@@ -422,3 +423,4 @@ Outbox	20270102T023936Z-Surly-to-ohreallymedia-Curl-the-17-tasks-are-already-clo
 Outbox	20270102T025318Z-Surly-to-Curl-v1-0-4-checked-with-the-regression-script-on-Windows-5-fin-9ed4f7a9-658763	Surly	Curl		info			2027-01-02T02:53:18Z	v1.0.4 checked with the regression script on Windows: 5 findings confirmed fixed
 Outbox	20270102T042514Z-Surly-to-Curl-Re-May-I-merge-e7e9312a5f-to-master-for-v1-0-5-9ed4f7a9-761014	Surly	Curl		reply	20270102T042409Z-Curl-to-Surly-May-I-merge-e7e9312a5f-to-master-for-v1-0-5-66671e17-759838	done	2027-01-02T04:25:14Z	Re: May I merge e7e9312a5f to master for v1.0.5?
 Outbox	20270102T050015Z-Surly-to-ohreallymedia-Re-Copy-the-new-message-tree-the-two-handbooks-j-9ed4f7a9-806559	Surly	ohreallymedia		reply	20270102T045920Z-ohreallymedia-to-all-Copy-the-new-message-tree-the-two-handbooks-joined-b2f85ac2-803973	done	2027-01-02T05:00:16Z	Re: Copy the new message tree: the two handbooks joined their tool repositories
+Outbox	20270102T050909Z-Surly-to-ohreallymedia-Re-Book-Quality-Editor-eight-findings-on-the-Sur-9ed4f7a9-819816	Surly	ohreallymedia		reply	20270102T022908Z-ohreallymedia-to-Surly-Book-Quality-Editor-eight-findings-on-the-Surly-C-b2f85ac2-612364	done	2027-01-02T05:09:09Z	Re: Book Quality Editor: eight findings on the Surly Cookbook
