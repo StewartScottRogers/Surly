@@ -11,7 +11,7 @@ First on return:
 
 1. Session start from `CLAUDE.md`, then messages.
 2. `http-listen-on-a-unix-socket` is marked partial: it passed on Linux only on a retry. Find out why it is flaky.
-3. Curl's EXT-354 to 360 still fail on v1.0.5; Curl will ask to merge them. Re-pin at its next release and run `DockerServerTests/regression/` against it.
+3. Curl has fixed EXT-354 to 360 on its `work/dark-factory` (not in v1.0.5); it will ask to merge them and tag v1.0.6. Re-pin at that release and run `DockerServerTests/regression/` against it.
 4. At Surl's next release, re-pin and check the recipes against the 120-second limit on `surl-mcp` tool calls.
 
 With Stewart: Surl's `audit` branch is on that computer only (`C:\repos\Surl.audit`), unpushed on purpose.
