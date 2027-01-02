@@ -15,7 +15,7 @@
 //   plain-curl     the same server, Curl.Api with no TLS
 //   plain-wrong    the same server, a wrong password
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Net.Security;
 using System.Net.Sockets;

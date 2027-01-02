@@ -9,7 +9,7 @@
 //   dot        a dot file the server holds
 //   commands   the control connection's commands, as the server recorded them
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Diagnostics;
 using System.Text;

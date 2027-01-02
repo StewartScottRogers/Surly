@@ -3,7 +3,7 @@
 // with Curl.Api; the test then reads every message's flags from Surl.Api's store.
 // Run: dotnet run app-flags.cs
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

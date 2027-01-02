@@ -9,7 +9,7 @@
 //   commands      what each job sent the server, from the recorded exchanges
 //   plaintext     a stand-in left at its default, which refuses a password in clear
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Net;
 using System.Text;

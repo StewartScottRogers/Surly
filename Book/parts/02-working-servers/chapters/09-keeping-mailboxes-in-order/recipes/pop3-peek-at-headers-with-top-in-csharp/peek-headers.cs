@@ -8,7 +8,7 @@
 //   after-delete   DELE 1, then UIDL in the same session and in a new one
 //   missing        TOP for a message that is not there
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

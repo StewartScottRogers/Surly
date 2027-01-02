@@ -15,7 +15,7 @@
 //   not-in-log     and nowhere else
 //   right          natss://, the token the server holds
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text.RegularExpressions;
 using Curl.Api;

@@ -9,7 +9,7 @@
 //   gateway-down   the gateway stops and the relay stays
 //   bad-key        a start with an OhttpKey that is not a key
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Security.Cryptography;
 using System.Text;

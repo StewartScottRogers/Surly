@@ -8,7 +8,7 @@
 //   late             a code kept for 61 seconds before it is exchanged
 //   replay           a code exchanged twice, then the token the first exchange gave
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Buffers.Text;
 using System.Net;

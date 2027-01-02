@@ -8,7 +8,7 @@
 //   zero       a count of 0
 //   sixty-five a count of 65
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Security.Cryptography;
 using Curl.Api;

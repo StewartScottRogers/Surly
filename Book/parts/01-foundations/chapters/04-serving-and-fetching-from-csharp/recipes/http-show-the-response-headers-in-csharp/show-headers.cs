@@ -2,7 +2,7 @@
 // Prints the status, version and every header of a response, as curl -i does, then the body.
 // Run: dotnet run show-headers.cs [-- path [method]]   (defaults: hello.txt GET)
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

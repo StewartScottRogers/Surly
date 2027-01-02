@@ -14,7 +14,7 @@
 //   renumber       the same search after an expunge
 //   uid            UID SEARCH, then a fetch of its first UID
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

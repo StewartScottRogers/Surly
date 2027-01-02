@@ -2,7 +2,7 @@
 // Serves S3 as plain HTTP with Surl.Api and reaches it with Curl.Api over http://, signed, in one process.
 // Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using System.Text.RegularExpressions;

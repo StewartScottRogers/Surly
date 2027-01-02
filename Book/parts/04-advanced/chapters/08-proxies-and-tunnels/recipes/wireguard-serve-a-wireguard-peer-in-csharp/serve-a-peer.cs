@@ -7,7 +7,7 @@
 //   accept-any   the same stranger, with WireGuardAcceptAnyPeer on
 //   cut-short    a listed client key that was cut short in pasting
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Net;
 using Curl.Api;

@@ -3,7 +3,7 @@
 // server's store back with Files.ReadAsync after each answer.
 // Run: dotnet run program.cs [-- read-only]   (read-only: the same server with uploads off)
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

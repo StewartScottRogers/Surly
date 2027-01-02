@@ -10,7 +10,7 @@
 //   silent    a client that is sent nothing
 //   refused   a hub that allows no anonymous client
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using System.Text.Json;

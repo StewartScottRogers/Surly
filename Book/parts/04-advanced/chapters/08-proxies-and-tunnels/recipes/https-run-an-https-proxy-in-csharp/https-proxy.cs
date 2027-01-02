@@ -13,7 +13,7 @@
 //   proxy-unchecked   the proxy's check skipped, the origin trusted
 //   no-certificate  starting an https proxy with no certificate
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using Curl.Api;
 using Curl.Api.Errors;

@@ -5,7 +5,7 @@
 //   path      the file to fetch (report.txt if not given; health.txt is never busy)
 //   again     as a third argument: after the loop, fetch the same path once more, with no retries
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Diagnostics;
 using Curl.Api;

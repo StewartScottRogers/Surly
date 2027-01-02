@@ -8,7 +8,7 @@
 //   off         the same as forward, on a jump host that does not allow forwarding
 //   list-alone  a jump host with a list and AllowTcpForwarding left off
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using Curl.Api;
 using Curl.Api.Errors;

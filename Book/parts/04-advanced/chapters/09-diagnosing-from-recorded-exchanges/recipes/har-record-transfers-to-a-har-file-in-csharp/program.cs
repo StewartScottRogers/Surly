@@ -7,7 +7,7 @@
 //   refused     nothing listens, so the request throws, and the HAR is still written
 //   bad-path    the HAR file's folder is not there
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using System.Text.Json;

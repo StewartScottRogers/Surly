@@ -3,7 +3,7 @@
 // then what the server stored. The seed is printed first, so a failed run's log says how to repeat it.
 // Run: dotnet run rerun.cs [-- <seed> [probe] | nonces | bad-seed]
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Security.Cryptography;
 using System.Text;
