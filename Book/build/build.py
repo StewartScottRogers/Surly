@@ -547,7 +547,7 @@ def version_attributes():
 
 
 def foreword_attribute():
-    """:has-foreword: once the author has written one, so that book.adoc shows no empty heading."""
+    """:has-foreword: once foreword.adoc holds one, so that book.adoc shows no empty heading."""
     text = (BOOK / "front-matter" / "foreword.adoc").read_text(encoding="utf-8")
     written = [l for l in text.splitlines() if l.strip() and not l.startswith(("//", "[", "="))]
     return ":has-foreword:\n" if written else ""

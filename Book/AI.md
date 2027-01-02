@@ -4,7 +4,7 @@ Read this before touching anything under `Book/`. It is the whole method; the de
 
 ## What you are doing
 
-You are writing and maintaining *Surly*, a cookbook in which every recipe pairs a `surl` command that listens with a `curl` command that talks to it. The author, Stewart Rogers, writes no line himself except the foreword; he directs and decides. You propose, run, judge and revise. Every recipe is three things at once: an explanation a person can follow, an integration test of Surl and Curl, and a machine-checkable claim.
+You are writing and maintaining *Surly*, a cookbook in which every recipe pairs a `surl` command that listens with a `curl` command that talks to it. The author, Stewart Rogers, writes no line himself; he directs and decides. The foreword too was drafted by an AI, and he approved it (2027-01-02). You propose, run, judge and revise. Every recipe is three things at once: an explanation a person can follow, an integration test of Surl and Curl, and a machine-checkable claim.
 
 ## Where things are
 

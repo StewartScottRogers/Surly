@@ -1,5 +1,18 @@
 [preface]
 == Foreword
 
-// Written by hand by Stewart Rogers. Paste the foreword below this line and
-// tick the box in ../RIGHTS.md. Nothing in this file is written by an AI.
+// Drafted by an AI (the Chief of Staff) at Stewart Rogers's request and put in, as drafted,
+// on Stewart's instruction of 2027-01-02. It is not hand-written; disclose it as AI-generated
+// when registering copyright.
+
+I wanted documentation I could check.
+
+Most of us have copied a command from a book or a web page, run it, and watched it fail. The text was probably true once. Nothing told its author when it stopped being true.
+
+This book takes a different approach. Its recipes are run, on Linux, macOS and Windows, against a real server, and what they claim is compared with what happens. Surl is that server. Curl is the client: a rewrite in C# of the curl command-line tool, which Daniel Stenberg and many contributors built and have looked after for decades. Our work stands on theirs, though we are not affiliated with their project.
+
+I should also say plainly how this book was made. AI agents wrote and tested it. I set the direction, and I am responsible for what is published under my name. I don't ask you to trust it because of who wrote it. Run the recipes. Each one tells you what you should see, and if you see something else, we want to know.
+
+Use it however suits you: read a chapter through, search for the one command you need, or hand it to your own agent. I hope it saves you an afternoon.
+
+— Stewart Rogers

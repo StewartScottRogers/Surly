@@ -10,7 +10,7 @@ A cookbook in the Problem / Solution / Discussion form. Every recipe pairs a `su
 |---|---|
 | `AI.md` | Read first: how the book is written and maintained |
 | `book.adoc` | The spine; includes the generated chapter order |
-| `front-matter/` | Foreword (the author's own hand) and preface |
+| `front-matter/` | Foreword (AI-drafted, approved by the author) and preface |
 | `parts/<tier>/chapters/<chapter>/recipes/<key>/` | One folder per recipe: `recipe.yml` (the executable specification), `recipe.adoc` (the prose), generated `run.sh` and `run.ps1`, `verified.yml`, fixtures, images |
 | `references/` | The bibliography by citation key, and local copies in `archive/` |
 | `templates/` | Copy `recipe-template/` to start a recipe |

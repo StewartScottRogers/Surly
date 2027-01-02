@@ -15,7 +15,7 @@ include::generated/identity.adoc[]
 
 include::front-matter/colophon.adoc[]
 
-// Shown once the author has written it: build.py sets has-foreword.
+// Shown once there is one: build.py sets has-foreword.
 ifdef::has-foreword[]
 include::front-matter/foreword.adoc[]
 endif::[]

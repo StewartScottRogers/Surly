@@ -17,7 +17,7 @@ The bare minimum that protects Stewart Rogers's authorship of this book, from AD
 
 ## The author does these, once each
 
-- [ ] Paste in the hand-written foreword (`Book/front-matter/foreword.adoc`)
+- [x] Put in the foreword, AI-drafted and approved by Stewart (`Book/front-matter/foreword.adoc`; done 2027-01-02)
 - [x] Turn on commit signing (done 2027-01-02)
 - [x] Approve the licence split (done 2026-11-05)
 
