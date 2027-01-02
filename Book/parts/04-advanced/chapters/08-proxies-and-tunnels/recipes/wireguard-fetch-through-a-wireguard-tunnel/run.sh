@@ -328,6 +328,7 @@ port=$1; peer_file=$2; shift 2
 sed "s/^Endpoint = .*/Endpoint = 127.0.0.1:$port/" wg0.conf > wg0.conf.new && mv wg0.conf.new wg0.conf
 peer=
 if [ "$peer_file" != none ]; then
+  : > peer.out   # so a line left by an earlier case is never read
   python3 wg-peer.py "$peer_file" "$port" "$port" > peer.out 2>&1 &
   peer=$!
 

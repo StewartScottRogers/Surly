@@ -11,6 +11,7 @@ cat > find-port.sh <<'EOF'
 # Starts surl on a free port, waits for its Listening on line, reads the port from it,
 # fetches hello.txt with curl, and stops surl. Arguments, if given, replace surl's.
 [ $# -gt 0 ] || set -- --directory site http://127.0.0.1:0/
+: > listening.txt   # so a line left by an earlier case is never read
 surl "$@" > listening.txt 2> surl.log &
 pid=$!
 deadline=$(( $(date +%s) + 5 ))   # wait at most about 5 seconds, however slow the machine

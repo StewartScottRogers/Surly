@@ -14,6 +14,7 @@ cat > on-a-pipe.sh <<'EOF'
 # Usage: sh on-a-pipe.sh <name> <listen URL> <command> [<argument>...]
 name=$1; url=$2; shift 2
 
+: > surl.out   # so a line left by an earlier case is never read
 surl --directory site --named-pipe "$name" "$url" > surl.out 2>&1 &
 surl=$!
 tries=0

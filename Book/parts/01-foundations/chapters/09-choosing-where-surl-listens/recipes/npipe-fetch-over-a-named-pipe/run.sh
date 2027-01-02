@@ -44,6 +44,7 @@ name=$1; port=$2; shift 2
 pipe='\\.\pipe\'"$name"
 relay=
 if [ "$port" != none ]; then
+  : > relay.out   # so a line left by an earlier case is never read
   pwsh -NoProfile -File pipe-relay.ps1 "$name" "$port" > relay.out &
   relay=$!
 

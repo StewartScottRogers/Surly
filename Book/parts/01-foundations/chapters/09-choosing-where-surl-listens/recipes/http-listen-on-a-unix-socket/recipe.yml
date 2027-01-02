@@ -22,6 +22,7 @@ fixtures:
     # with SURL_PID set to surl's process ID, then stops surl. Exits with the command's exit code.
     # Usage: sh on-a-socket.sh <socket> <listen URL> <command> [<argument>...]
     socket=$1; url=$2; shift 2
+    : > surl.out   # so a line left by an earlier case is never read
     surl --directory site --unix-socket "$socket" "$url" > surl.out &
     SURL_PID=$!
     export SURL_PID

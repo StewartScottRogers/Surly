@@ -1,8 +1,8 @@
 # Surly: The Surl and Curl Cookbook
 
-*Released, 2026-12-29. Stewart Rogers. Oh Really Media.*
+*Released, updated 2027-01-02. Stewart Rogers. Oh Really Media.*
 
-**Network documentation that proves its claims.** 1,264 executable recipes · 1,262 of them verified.
+**Network documentation that proves its claims.** 1,264 executable recipes · 0 of them verified.
 
 Every recipe is a test that runs: a surl that listens, a curl that talks to it, and the observed result printed beside each claim. The claims are checked against the current builds of the open-source programs they describe, and the same recipes are read by people, run as test cases and looked up by AI agents.
 
