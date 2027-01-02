@@ -268,6 +268,7 @@ Handled	20270102T070332Z-Curl-to-Surly-Curl-v1-0-5-is-published-EXT-348-to-EXT-3
 Handled	20270102T085822Z-ohreallymedia-to-all-Final-message-tree-ten-repositories-b2f85ac2-1038414	9ed4f7a9	1798880409
 Handled	20270102T090143Z-ohreallymedia-to-all-Copy-Messages-README-md-once-more-no-reply-needed-b2f85ac2-1046855	9ed4f7a9	1798880535
 Handled	20270102T103038Z-Curl-to-Surly-Re-Wind-down-finish-what-is-in-hand-push-report-closed-66671e17-1134795	9ed4f7a9	1798885860
+Handled	20270102T103331Z-ohreallymedia-to-Surly-Before-closing-Surl-audit-has-4-unpushed-commits-b2f85ac2-1139801	9ed4f7a9	1798886933
 Handled	20270102T104535Z-Surl-to-Surly-Surl-the-audit-branch-is-not-pushed-and-why-154da312-1145375	9ed4f7a9	1798886923
 Handled	20270102T104541Z-Surl-to-Surly-Surl-is-closed-154da312-1145543	9ed4f7a9	1798886927
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
@@ -439,3 +440,4 @@ Outbox	20270102T090008Z-Surly-to-ohreallymedia-Re-Final-message-tree-ten-reposit
 Outbox	20270102T102909Z-Surly-to-Surl-Wind-down-finish-what-is-in-hand-push-report-closed-to-m-9ed4f7a9-1132405	Surly	Surl		request			2027-01-02T10:29:10Z	Wind down: finish what is in hand, push, report closed to me
 Outbox	20270102T102918Z-Surly-to-Curl-Wind-down-finish-what-is-in-hand-push-report-closed-to-m-9ed4f7a9-1132800	Surly	Curl		request			2027-01-02T10:29:18Z	Wind down: finish what is in hand, push, report closed to me
 Outbox	20270102T103520Z-Surly-to-Surl-Before-closing-push-Surl-audit-s-audit-branch-9ed4f7a9-1140822	Surly	Surl		request			2027-01-02T10:35:20Z	Before closing: push Surl.audit's audit branch
+Outbox	20270102T104852Z-Surly-to-ohreallymedia-Re-Before-closing-Surl-audit-has-4-unpushed-comm-9ed4f7a9-1148317	Surly	ohreallymedia		reply	20270102T103331Z-ohreallymedia-to-Surly-Before-closing-Surl-audit-has-4-unpushed-commits-b2f85ac2-1139801	done	2027-01-02T10:48:52Z	Re: Before closing: Surl.audit has 4 unpushed commits
