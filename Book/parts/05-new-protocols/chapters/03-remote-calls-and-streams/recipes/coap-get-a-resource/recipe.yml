@@ -9,7 +9,7 @@ protocols: [coap, coaps]
 tier: new-protocols
 surl-options: [--directory, --user, --allow-anonymous, --self-signed]
 curl-options: [-i, -f, -s, -u, -k, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 7, 22, 58, 60]
+exit-codes: [0, 4, 7, 22, 58, 60]
 references: [rfc7252, rfc8446, surl-readme, curl-readme, curl-protocols]
 
 fixtures:
@@ -94,11 +94,12 @@ cases:
       stdout: "CoAP/1.0 4.01\n\n"
 
   - id: password-not-sent
-    claim: -u changes nothing over coap; the read is still 4.01.
-    run: curl -s -i -u alice:secret coap://127.0.0.1:{{port2}}/hello.txt
+    claim: -u over plain coap is refused before anything is sent, exit 4, because CoAP has no user name or password.
+    run: curl -s -S -i -u alice:secret coap://127.0.0.1:{{port2}}/hello.txt
     expect:
-      exit: 0
-      stdout: "CoAP/1.0 4.01\n\n"
+      exit: 4
+      stdout: ""
+      stderr-contains: "curl: (4) coap:// does not support -u/--user"
 
   - id: anonymous-allowed
     claim: With --allow-anonymous, the same server with the same account serves the read.

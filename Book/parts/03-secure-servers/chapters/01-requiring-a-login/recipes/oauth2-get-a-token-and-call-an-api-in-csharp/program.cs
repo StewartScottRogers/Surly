@@ -12,7 +12,7 @@
 //   no-client-id    client credentials with no client ID
 //   no-cache        two calls with the cache turned off
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Net;
 using System.Text;

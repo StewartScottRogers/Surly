@@ -9,7 +9,7 @@
 //   no-certificate    a start with a masque listen URL and no certificate
 //   tcp               a request without Http3Only
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Net.Http.Headers;
 using Curl.Api;

@@ -8,7 +8,7 @@
 //   stale          as changed, but without revalidating; the stored copy is served
 //   no-cache-dir   fetch twice with no cache directory
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

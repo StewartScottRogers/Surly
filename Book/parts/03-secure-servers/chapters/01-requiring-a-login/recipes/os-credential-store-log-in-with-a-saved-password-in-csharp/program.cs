@@ -2,7 +2,7 @@
 // A C# file-based app: `dotnet run program.cs -- SCENARIO`. Windows only: it saves the credential
 // with cmdkey, in Windows Credential Manager.
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Diagnostics;
 using Curl.Api;

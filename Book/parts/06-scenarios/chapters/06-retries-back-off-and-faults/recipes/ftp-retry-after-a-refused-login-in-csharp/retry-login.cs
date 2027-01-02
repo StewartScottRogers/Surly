@@ -8,7 +8,7 @@
 //   strict     no rule, but the server was not told to check a password sent in clear
 // A second argument, such as "retries", prints only the lines that start with it.
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

@@ -10,7 +10,7 @@
 //   refused       quic-migrate with Http3Only against a server that has no HTTP/3 listener
 //   misspelt      the option named quic-migrat, which Curl.Api refuses as unknown
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using Curl.Api;
 using Curl.Api.Codes;

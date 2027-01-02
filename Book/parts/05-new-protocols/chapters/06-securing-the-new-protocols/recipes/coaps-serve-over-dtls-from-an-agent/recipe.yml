@@ -9,7 +9,7 @@ protocols: [coaps, coap]
 tier: new-protocols
 surface: mcp
 mcp-tools: [start_server, curl, transfer]
-exit-codes: [0, 28, 35, 58, 60]
+exit-codes: [0, 4, 28, 35, 58, 60]
 references: [rfc7252, rfc8446, surl-readme, curl-readme, curl-protocols]
 
 # The certificate and its key are made here, never committed; both hosts read them from their root.
@@ -69,12 +69,12 @@ cases:
       stdout: "statusCode: 401, failure: null\nbody: \ntool error: no\n"
 
   - id: password-not-sent
-    claim: -u changes nothing over plain coap; the read is still 4.01.
+    claim: -u over plain coap is a tool error carrying exit code 4, because CoAP has no user name or password.
     program: serve-over-dtls.cs
     args: [password]
     expect:
-      exit: 0
-      stdout: "exitCode: 0\nCoAP/1.0 4.01\n\ntool error: no\n"
+      exit: 1
+      stdout: "exitCode: 4\ntool error: yes\n"
 
   - id: account-refuses-coaps-too
     claim: The account closes coaps as well; a client that trusts the certificate but has no pre-shared key is answered 4.01.

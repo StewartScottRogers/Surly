@@ -11,7 +11,7 @@
 //   corrupt-layer    a layer is overwritten with other bytes of the same length
 //   digest-checked   the build pushes a layer under a digest that is not its own
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Security.Cryptography;
 using System.Text;

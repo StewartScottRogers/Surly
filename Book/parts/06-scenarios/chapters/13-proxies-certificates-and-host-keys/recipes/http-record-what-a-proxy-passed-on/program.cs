@@ -8,7 +8,7 @@
 //   counts     the requests each listener recorded
 //   reasons    the proxy's own account of each request, from its verbose log
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

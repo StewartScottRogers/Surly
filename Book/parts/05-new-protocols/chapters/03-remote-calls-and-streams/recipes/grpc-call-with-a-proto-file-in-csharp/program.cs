@@ -2,7 +2,7 @@
 // Calls a gRPC method by its field numbers, as a .proto file gives them, and by reflection, with Surl.Api,
 // Curl.Api and the framework's HttpClient, in one process. Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Buffers.Binary;
 using System.Net;

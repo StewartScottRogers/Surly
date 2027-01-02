@@ -7,7 +7,7 @@
 //   missing-folder  the same three at once into /nowhere/
 //   read-only       the same three at once to a server with uploads off
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Text;
 using Curl.Api;

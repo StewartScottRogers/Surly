@@ -8,7 +8,7 @@
 //   wrong-recipient  the app mails an@example.com instead of ann@example.com
 //   no-plaintext     the server keeps its default, no password in clear without TLS
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using System.Net;
 using System.Net.Mail;

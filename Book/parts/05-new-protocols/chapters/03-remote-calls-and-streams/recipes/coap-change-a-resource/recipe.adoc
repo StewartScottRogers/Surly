@@ -35,7 +35,7 @@ A write needs two options, because it is refused for two reasons. `--allow-uploa
 
 Both are off by default. With both, anyone who can reach the port can replace or delete every file, so use them on your own machine and on a folder you can lose.
 
-An account is not a way round this. With `--user device:s3cret` the write is still `4.01`, and `-u` changes nothing, since there is nowhere in a CoAP request to put it. The account also closes reads, because the server now has something to protect.
+An account is not a way round this. With `--user device:s3cret` the write is still `4.01`, and `curl` refuses `-u` for a `coap` URL with exit `4`, since there is nowhere in a CoAP request to put it. The account also closes reads, because the server now has something to protect.
 
 Nor is encryption enough. `coaps` is CoAP over Datagram Transport Layer Security (DTLS). The claim below gives `surl` a throwaway certificate with `--self-signed`, which `-k` accepts unverified. Datagrams are then encrypted, but the client has still not said who it is, and the write is `4.01`.
 

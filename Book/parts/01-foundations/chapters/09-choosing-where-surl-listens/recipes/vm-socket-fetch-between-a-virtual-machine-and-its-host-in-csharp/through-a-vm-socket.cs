@@ -10,7 +10,7 @@
 //   no-wildcard         give vm-socket the all-zero GUID
 //   not-with-unix       give vm-socket and UnixSocketPath together
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.4
+#:package Surly.Curl.Api@1.0.5
 
 using Curl.Api;
 using Curl.Api.Errors;
