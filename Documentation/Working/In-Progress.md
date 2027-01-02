@@ -3,14 +3,18 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
-## After the re-pin to Surl v1.0.1 and Curl v1.0.3 (2027-01-01)
+## Closed down on 2027-01-02 (Stewart: finish current work, start nothing new)
 
-- The re-pin is merged and published: 1,263 of 1,264 recipes verified on Linux, Windows and macOS (run 53205611644); the other needed a second try.
-- **Stewart's fitness order is done** (2027-01-01): reports `DockerServerTests/reports/Curl-Fitness-Review-2027-01-01T1721.md` and `...T1739.md`, and the regression script `DockerServerTests/regression/` (run it against each new curl release). Upstream curl faults are recorded, never copied (`DockerServerTests/CLAUDE.md`). EXT-352 to 360 are on Curl's board, none in v1.0.4.
+The book is published on Surl v1.0.1 and Curl v1.0.5 with the foreword: 1,263 of 1,264 recipes verified (run 53275335121).
 
-- Curl says (2027-01-01) the findings open after stage 1 are fixed: EXT-343, 344, 346, 347 and STD-564, 631, 652, 653 in v1.0.4, EXT-348 to 351 in the release after. Re-pin when v1.0.4 publishes, and re-check them.
+First on return:
 
-- **Re-pinned to Curl v1.0.4** with the Book Quality Editor's findings, published 2027-01-01: 1,264 of 1,264 verified (run 53237976999). The regression script on the v1.0.4 Windows release passes EXT-343 to 346, STD-564 and STD-653; EXT-348 to 360 still fail. **Now re-pinning to v1.0.5:** branch `verify-run/curl-1.0.5` (aafeca0f3), CI run 53264961284; next `Re-pinning.md` steps 7 to 9. The v1.0.5 Windows release passes the regression script through EXT-353; EXT-354 to 360 still fail.
+1. Session start from `CLAUDE.md`, then messages.
+2. `http-listen-on-a-unix-socket` is marked partial: it passed on Linux only on a retry. Find out why it is flaky.
+3. Curl's EXT-354 to 360 still fail on v1.0.5; Curl will ask to merge them. Re-pin at its next release and run `DockerServerTests/regression/` against it.
+4. At Surl's next release, re-pin and check the recipes against the 120-second limit on `surl-mcp` tool calls.
+
+With Stewart: Surl's `audit` branch is on that computer only (`C:\repos\Surl.audit`), unpushed on purpose.
 
 ## After 1.0.0
 
