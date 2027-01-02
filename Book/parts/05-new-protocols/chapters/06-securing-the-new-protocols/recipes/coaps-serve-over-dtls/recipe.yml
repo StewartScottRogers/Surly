@@ -9,7 +9,7 @@ protocols: [coaps, coap]
 tier: new-protocols
 surl-options: [--directory, --cert, --key, --user, --allow-anonymous]
 curl-options: [--cacert, -i, -u, -m, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 28, 35, 58, 60]
+exit-codes: [0, 4, 28, 35, 58, 60]
 references: [rfc7252, rfc8446, surl-readme, curl-readme, curl-protocols]
 
 # The certificate and its key are made here, never committed.
@@ -88,11 +88,12 @@ cases:
       stdout: "CoAP/1.0 4.01\n\n"
 
   - id: password-not-sent
-    claim: -u changes nothing over plain coap; the read is still 4.01.
-    run: curl -s -i -m 10 -u alice:secret coap://127.0.0.1:{{port2}}/sensor.json
+    claim: -u over plain coap is refused before anything is sent, exit 4, because CoAP has no user name or password.
+    run: curl -s -S -i -m 10 -u alice:secret coap://127.0.0.1:{{port2}}/sensor.json
     expect:
-      exit: 0
-      stdout: "CoAP/1.0 4.01\n\n"
+      exit: 4
+      stdout: ""
+      stderr-contains: "curl: (4) coap:// does not support -u/--user"
 
   - id: account-refuses-coaps-too
     claim: The account closes coaps as well; a client that trusts the certificate but logs in with no pre-shared key is answered 4.01.
