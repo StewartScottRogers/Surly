@@ -6,7 +6,7 @@
 //   the three ports are the local ports each client connects from, so the record can be matched to them
 //   record   what the record holds for each connection, instead of the search for the 400
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

@@ -6,7 +6,7 @@
 //   too-big    a message past the server's --max-message
 //   no-echo    a server without --ws-echo
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

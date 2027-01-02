@@ -3,7 +3,7 @@
 // recipe.yml, which makes root.pem, a leaf chain.pem and others, in the program's folder.
 //   fetch (the default), leaf-only, no-trust, root-in-the-file, leaf-first, key-match
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using Curl.Api;
 using Curl.Api.Errors;

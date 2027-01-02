@@ -7,7 +7,7 @@
 //   no-folder      count a folder ann does not have
 //   unknown-owner  ask the store about an account that does not exist
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

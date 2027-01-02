@@ -8,7 +8,7 @@
 //   http-folder      the FTP-only share's folder over HTTP
 //   unknown-scheme   a protocols= value that names no scheme
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using Curl.Api;
 using Curl.Api.Options.Network;

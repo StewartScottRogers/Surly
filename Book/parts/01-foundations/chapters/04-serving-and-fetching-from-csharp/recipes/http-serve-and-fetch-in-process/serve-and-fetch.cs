@@ -2,7 +2,7 @@
 // Serves one file from memory with Surl.Api and fetches it with Curl.Api, in one process.
 // Run: dotnet run serve-and-fetch.cs [-- path]   (the path defaults to hello.txt)
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using Curl.Api;
 using Surl.Api;

@@ -14,11 +14,11 @@ Anyone who needs a server to test against and does not want to install, configur
 
 === How This Book Is Organised
 
-Recipes run from simple to hard. The first part serves one file over plain Hypertext Transfer Protocol; the fifth holds protocols so new that the two programs learned them this year, and the last holds end-to-end scenarios. A protocol appears wherever its difficulty puts it, so a protocol's "hello" is early and its authentication is late. Open at any recipe; each stands alone.
+Recipes run from simple to hard. The first part serves one file over plain Hypertext Transfer Protocol; the fifth holds protocols so new that the two programs learned them in 2026, and the last holds end-to-end scenarios. A protocol appears wherever its difficulty puts it, so a protocol's "hello" is early and its authentication is late. Open at any recipe; each stands alone.
 
 === Conventions Used in This Book
 
-`Constant width` marks commands, options, filenames and anything typed or printed. A line beginning `surl` or `curl` is a command to run; the block after it is what the command prints. A `surl` line ending in `&` runs in the background, where kbd:[Ctrl+C] does not reach it: `kill %1` stops the first one you started in that shell, `kill %2` the second, and `jobs` lists them. Every recipe records the versions of the two programs it was verified against.
+`Constant width` marks commands, options, filenames and anything typed or printed. A line beginning `surl` or `curl` is a command to run; the block after it is what the command prints. A `surl` line ending in `&` runs in the background, where kbd:[Ctrl+C] does not reach it: `kill %1` stops the first one you started in that shell, `kill %2` the second, and `jobs` lists them. Every recipe records the versions of the two programs it was verified against. Commands are written for a POSIX shell, such as bash or Git Bash. Each recipe's folder in the https://github.com/StewartScottRogers/Surly[source repository] also holds `run.ps1`, which runs the same solution in PowerShell.
 
 === Getting the Programs
 
@@ -45,7 +45,22 @@ The search shows each package{apos}s latest version; the recipes were verified a
 dotnet tool install --global Surly.Curl --version {surly-curl-version}
 ----
 
-That puts this `curl` on your `PATH` ahead of the one your system came with, which is what the recipes expect, and every `curl` you type runs it while it is installed. `dotnet tool uninstall --global Surly.Curl` gives you your system's `curl` back. To use it for one command without installing it, `dnx Surly.Curl@{surly-curl-version} --yes --` followed by the arguments does the same.
+The recipes expect `curl` to run this one, and installing it does not ensure that: your system's `curl` usually comes earlier on the `PATH`, and Windows PowerShell 5.1 also has an alias named `curl` that is a different command. Put the .NET tools folder first in the shell you use for the recipes. In a POSIX shell, Git Bash included:
+
+[source,shell]
+----
+export PATH="$HOME/.dotnet/tools:$PATH"
+----
+
+In PowerShell on Windows:
+
+[source,powershell]
+----
+$env:Path = "$HOME\.dotnet\tools;$env:Path"
+Remove-Item alias:curl -ErrorAction SilentlyContinue
+----
+
+Then check: `which curl` (in PowerShell, `Get-Command curl`) names the file in `.dotnet/tools`, and `curl --version` is then that program{apos}s answer. `dotnet tool uninstall --global Surly.Curl` removes it. To use it for one command without installing it, `dnx Surly.Curl@{surly-curl-version} --yes --` followed by the arguments does the same.
 
 `surl` is the .NET tool `Surly.Surl.Console`, installed the same way: `dotnet tool install --global Surly.Surl.Console --version {surly-surl-console-version}`, or `dnx Surly.Surl.Console@{surly-surl-console-version} --yes --` and its arguments for one command. Its command is `surl`, and `dotnet tool uninstall --global Surly.Surl.Console` removes it.
 

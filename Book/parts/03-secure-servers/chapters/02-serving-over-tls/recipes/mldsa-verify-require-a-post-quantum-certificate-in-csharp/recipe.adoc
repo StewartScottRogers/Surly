@@ -61,7 +61,7 @@ The setup lines make an RSA root, an ML-DSA-65 intermediate it signs, and a leaf
 
 Then the same leaf signed by an RSA intermediate, and by the forger: a self-signed ML-DSA-65 authority with the intermediate{apos}s name and a key of its own. `openssl` must be version 3.5 or later to make ML-DSA keys.
 
-The command line turns the check off again with `--no-mldsa-verify`. `Curl.Api` 0.4.0-preview.19 does not know that name in `ExtensionOptions`: it fails with `option --no-mldsa-verify: is unknown`. To go without the check, leave `mldsa-verify` out of the list.
+The command line turns the check off again with `--no-mldsa-verify`. In C#, to go without the check, leave `mldsa-verify` out of the list.
 
 This is the wrong recipe while your servers still have classically signed certificates: the check refuses them all. To trust a private authority of any kind, use <<https-serve-a-certificate-chain-in-csharp>>.
 

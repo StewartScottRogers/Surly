@@ -10,7 +10,7 @@
 //   no-plaintext   a right password, with no AllowPlaintextAuthentication
 //   bad-grant      three grants that name no account or group
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

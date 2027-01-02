@@ -277,7 +277,7 @@ def version_label(tool, version):
     it follows ('curl 8.23.0 ...'), so a bare 'curl 8.23.0' would read as the original curl, written in C.
     verified.yml and the JSON for agents keep the raw value; only the text for readers names the port."""
     if tool == "curl":
-        return f"Curl (the .NET port of curl {version})"
+        return f"Surly.Curl {pinned_packages()['Surly.Curl']} (the .NET port of curl {version})"
     return f"{tool} {version}"
 
 

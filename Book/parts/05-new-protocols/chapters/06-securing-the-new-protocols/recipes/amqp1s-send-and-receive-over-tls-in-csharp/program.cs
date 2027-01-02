@@ -13,7 +13,7 @@
 //   nothing-waiting          a receive at an address nothing was sent to
 //   needs-a-certificate      start an amqp1s listener with no certificate
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

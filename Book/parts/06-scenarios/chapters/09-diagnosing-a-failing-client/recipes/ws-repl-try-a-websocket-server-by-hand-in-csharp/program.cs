@@ -11,7 +11,7 @@
 //   subprotocol  ws-repl together with ws-subprotocol
 //   no-ws-repl ws-repl followed by no-ws-repl, which Curl.Api does not know
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.IO.Pipes;
 using System.Text;

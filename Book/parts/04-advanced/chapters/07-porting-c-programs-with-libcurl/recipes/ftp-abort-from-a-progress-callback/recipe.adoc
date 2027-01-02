@@ -86,8 +86,6 @@ When the callback answers anything but 0, libcurl stops the transfer and `curl_e
 
 libcurl also calls the progress callback while it waits for the server, when no bytes move, and by then it passes the size of the file as the total expected (<<libcurl-api>>). So the program gives up during the hold, with nothing received of 1,000,000 bytes expected. A second server shows that the call comes during the hold: it serves a folder of its own, `held`, and holds `hung.bin` in it for 600 seconds, longer than the test may run, and the program still gives up.
 
-With `Surly.Libcurl` 0.4.0-preview.8 the port differs in one figure: it gives up with the same code but reports `0 of 0 bytes`, because during the hold its callback is not yet given the total. The cases claim libcurl{apos}s figure, so the two that check it fail until the library passes the total during the hold. A callback that uses the total has to allow for 0, as this one does with `dltotal == 0`.
-
 include::.generated/claims.adoc[]
 
 ==== See Also

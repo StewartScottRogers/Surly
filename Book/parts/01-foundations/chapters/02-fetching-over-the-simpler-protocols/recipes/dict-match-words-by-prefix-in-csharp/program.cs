@@ -2,7 +2,7 @@
 // Serves a three-word glossary over DICT with Surl.Api, lists the words that match with Curl.Api, and
 // defines the first. Run: dotnet run program.cs -- m:ap:*:prefix
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text.RegularExpressions;
 using Curl.Api;

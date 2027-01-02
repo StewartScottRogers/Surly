@@ -3,7 +3,7 @@
 // example.org, the app's sends go through Curl.Api, and the refusal is found in the recorded exchange.
 // Run: dotnet run foreign-mail.cs
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

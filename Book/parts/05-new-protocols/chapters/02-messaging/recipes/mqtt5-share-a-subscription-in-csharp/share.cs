@@ -7,7 +7,7 @@
 //   no-share-topic a worker subscribes to $share/workers, with no topic filter
 //   no-anonymous   a worker with no login, on a broker without AllowAnonymous
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

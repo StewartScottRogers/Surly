@@ -4,7 +4,7 @@
 //   retries   how many retries the client may make (3 if not given; 0 for none)
 //   path      the path to fetch (hello.txt if not given)
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using Curl.Api;
 using Surl.Api;

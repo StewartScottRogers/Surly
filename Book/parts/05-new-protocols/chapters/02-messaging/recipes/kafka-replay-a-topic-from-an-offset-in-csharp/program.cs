@@ -2,7 +2,7 @@
 // Replays a Kafka topic from an offset with Surl.Api and Curl.Api, in one process.
 // Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

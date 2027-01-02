@@ -12,7 +12,7 @@
 //   curl-publish   a client publishes on the same topic
 //   closed         a broker with no AllowAnonymous
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Text;
 using Curl.Api;

@@ -9,7 +9,7 @@
 //   refused       a dictionary path that does not start with a slash
 //   http          the same server over plain http, where Curl.Api takes no dictionary
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Security.Cryptography;
 using System.Text;

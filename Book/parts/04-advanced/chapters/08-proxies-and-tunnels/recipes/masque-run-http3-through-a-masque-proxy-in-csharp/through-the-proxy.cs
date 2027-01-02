@@ -10,7 +10,7 @@
 //   no-variable       a template that names no variable
 //   ftp-template      a template whose scheme is not http or https
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Diagnostics;
 using System.Net;

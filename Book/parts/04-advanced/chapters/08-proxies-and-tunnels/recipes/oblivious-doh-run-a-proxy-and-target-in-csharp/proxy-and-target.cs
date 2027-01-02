@@ -8,7 +8,7 @@
 //   target-down      the target stops and the proxy stays
 //   no-https         a start with OdohTarget on a DNS listener that does not serve HTTPS
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using Curl.Api;
 using Curl.Api.Errors;

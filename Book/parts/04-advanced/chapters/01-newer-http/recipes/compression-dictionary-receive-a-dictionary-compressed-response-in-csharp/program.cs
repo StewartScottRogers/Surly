@@ -17,7 +17,7 @@
 //   surl          fetch version 2 from a Surl.Api server, which offers no dictionary
 //   http          fetch twice over plain http from a Surl.Api server that offers a dictionary
 #:package Surly.Surl.Api@1.0.1
-#:package Surly.Curl.Api@1.0.3
+#:package Surly.Curl.Api@1.0.4
 
 using System.Net;
 using System.Net.Security;
